@@ -1,0 +1,69 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fertilizer-ng"
+version = "0.1.0"
+description = "Cross-seeding tool for RED ↔ OPS torrent trackers"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [
+    {name = "wcktklwn", email = "wcktklwn@users.noreply.github.com"}
+]
+keywords = ["torrent", "cross-seed", "tracker", "redacted", "orpheus"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+    "requests>=2.31.0",
+    "qbittorrent-api>=2024.12",
+    "pydantic>=2.5.0",
+    "pyyaml>=6.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+    "mypy>=1.7.0",
+]
+
+[project.scripts]
+fertilizer = "fertilizer.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/wcktklwn/fertilizer-ng"
+Repository = "https://github.com/wcktklwn/fertilizer-ng"
+Issues = "https://github.com/wcktklwn/fertilizer-ng/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fertilizer"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=fertilizer --cov-report=term-missing"
