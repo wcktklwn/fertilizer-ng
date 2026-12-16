@@ -1,0 +1,89 @@
+"""qBittorrent API client wrapper.
+
+Wraps the qbittorrent-api library to provide the operations the daemon needs:
+- list torrents filtered by category (to detect new RED/OPS torrents)
+- add a .torrent file with a category + save path
+- fetch torrent properties (total size)
+- handle optional auth (the test box runs with the WebUI login disabled)
+"""
+
+from __future__ import annotations
+
+import logging
+
+from qbittorrentapi import Client, TorrentDictionary
+
+log = logging.getLogger(__name__)
+
+
+class QbitClient:
+    """Thin wrapper around qbittorrent-api.Client for the daemon's needs."""
+
+    def __init__(
+        self,
+        host: str,
+        username: str | None = None,
+        password: str | None = None,
+    ):
+        self._client = Client(host=host, username=username, password=password)
+        self._logged_in = False
+
+    def _ensure_auth(self) -> None:
+        """Log in if credentials are configured; no-op when auth is disabled."""
+        if self._logged_in:
+            return
+        # The qbittorrent-api client auto-logs in on first call when username
+        # and password are set. If they are None, the server may have auth
+        # disabled entirely.
+        self._logged_in = True
+
+    @property
+    def version(self) -> str:
+        return self._client.app_version
+
+    def torrents_by_category(self, category: str) -> list[TorrentDictionary]:
+        """Return all torrents whose category matches."""
+        self._ensure_auth()
+        return self._client.torrents_info(category=category)
+
+    def add_torrent_file(
+        self,
+        torrent_path: str,
+        category: str,
+        save_path: str | None = None,
+        skip_checking: bool = False,
+        paused: bool = False,
+    ) -> None:
+        """Add a .torrent file by filesystem path.
+
+        ``skip_checking=True`` lets qBittorrent trust the existing data without
+        a full recheck; we still force a quick check after linking.
+        """
+        self._ensure_auth()
+        log.info("adding torrent %s (category=%s save_path=%s)", torrent_path, category, save_path)
+        self._client.torrents_add(
+            torrent_files=torrent_path,
+            category=category,
+            save_path=save_path,
+            is_skip_checking=skip_checking,
+            is_paused=paused,
+        )
+
+    def force_recheck(self, torrent_hash: str) -> None:
+        """Force a recheck so qBittorrent validates linked data."""
+        self._ensure_auth()
+        self._client.torrents_recheck(torrent_hashes=torrent_hash)
+
+    def create_category(self, category: str) -> None:
+        self._ensure_auth()
+        try:
+            self._client.torrents_create_category(category=category)
+        except Exception:
+            # Already exists is fine.
+            pass
+
+    def torrent_properties(self, torrent_hash: str) -> dict:
+        """Fetch properties for a single torrent by hash."""
+        self._ensure_auth()
+        props = self._client.torrents_properties(torrent_hash=torrent_hash)
+        return props

@@ -1,0 +1,270 @@
+"""fertilizer-ng daemon.
+
+Monitors qBittorrent for new torrents in the configured source categories
+(redacted.sh, orpheus.network), searches Prowlarr for the same release on the
+*other* tracker, and injects + links it so cross-seeding happens automatically.
+
+Flow per new torrent:
+1. Detect a torrent in a monitored category that hasn't been processed.
+2. Determine source tracker (RED or OPS) from the qBittorrent category.
+3. Search Prowlarr on the *destination* indexer for the release name.
+4. Match the best cross-tracker release (size + fuzzy title).
+5. Download the .torrent from Prowlarr, write it to the injection dir.
+6. Create the link tree (symlink/hardlink/none) at the destination save path.
+7. Add the torrent to qBittorrent with the destination category + save path.
+8. Force recheck so qBittorrent validates the linked data.
+
+State (which torrents were already processed) is kept in a small JSON file so
+restarts don't reprocess everything.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import Config
+from .linking import create_links
+from .matching import MatchResult, match_release
+from .prowlarr import ProwlarrClient, ProwlarrError
+from .qbittorrent import QbitClient
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class ProcessedState:
+    """Tracks which torrents have already been handled."""
+
+    hashes: dict[str, float] = field(default_factory=dict)  # infohash -> timestamp
+
+    @classmethod
+    def load(cls, path: Path) -> ProcessedState:
+        if path.exists():
+            try:
+                data = json.loads(path.read_text())
+                return cls(hashes=data.get("hashes", {}))
+            except (json.JSONDecodeError, OSError) as e:
+                log.warning("could not load state %s: %s", path, e)
+        return cls()
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"hashes": self.hashes}, indent=2))
+
+    def mark(self, infohash: str) -> None:
+        self.hashes[infohash.lower()] = time.time()
+
+    def is_processed(self, infohash: str) -> bool:
+        return infohash.lower() in self.hashes
+
+
+class FertilizerDaemon:
+    """The cross-seeding daemon."""
+
+    def __init__(self, config: Config, state_path: Path | None = None):
+        self.config = config
+        self.qbit = QbitClient(
+            host=config.qbittorrent_url,
+            username=config.qbittorrent_username,
+            password=config.qbittorrent_password,
+        )
+        self.prowlarr = ProwlarrClient(
+            base_url=config.prowlarr_url,
+            api_key=config.prowlarr_api_key,
+        )
+        self.state = ProcessedState.load(state_path or Path("state.json"))
+        self._stats = {"checked": 0, "matched": 0, "injected": 0, "errors": 0}
+
+    # --- tracker <-> category mapping ---
+    def _tracker_for_category(self, category: str) -> str | None:
+        """Map a qBittorrent category to a tracker name."""
+        cat = category.lower()
+        if "redacted" in cat or cat == "red":
+            return "RED"
+        if "orpheus" in cat or cat == "ops" or cat == "orp":
+            return "OPS"
+        return None
+
+    def _destination_indexer_id(self, source_tracker: str) -> int:
+        """Prowlarr indexer id for the *other* tracker."""
+        if source_tracker == "RED":
+            return self.config.ops_index_id
+        return self.config.red_index_id
+
+    def _destination_category(self, source_tracker: str) -> str:
+        """qBittorrent category for the *other* tracker."""
+        if source_tracker == "RED":
+            return "orpheus.network"
+        return "redacted.sh"
+
+    # --- core per-torrent processing ---
+    def process_torrent(self, torrent: dict) -> None:
+        """Process a single qBittorrent torrent dict."""
+        infohash = torrent.get("hash", "")
+        name = torrent.get("name", "")
+        category = torrent.get("category", "")
+        size = int(torrent.get("size") or 0)
+        save_path = torrent.get("save_path", "")
+
+        self._stats["checked"] += 1
+
+        tracker = self._tracker_for_category(category)
+        if tracker is None:
+            log.debug("skipping torrent %s (category %r not monitored)", name, category)
+            return
+
+        if self.state.is_processed(infohash):
+            log.debug("already processed: %s", name)
+            return
+
+        log.info("processing %s (tracker=%s size=%d)", name, tracker, size)
+
+        try:
+            # 1. Search Prowlarr on the destination indexer.
+            releases = self.prowlarr.search(
+                query=name,
+                indexer_ids=[self._destination_indexer_id(tracker)],
+            )
+            if not releases:
+                log.info("no Prowlarr results for %s", name)
+                self.state.mark(infohash)
+                self.state.save(self._state_path())
+                return
+
+            # 2. Match.
+            result: MatchResult = match_release(
+                source_name=name,
+                source_size=size,
+                releases=releases,
+                mode=self.config.match_mode,
+                fuzzy_size_threshold=self.config.fuzzy_size_threshold,
+                source_infohash=infohash,
+            )
+            if not result.matched:
+                log.info("no match for %s: %s", name, result.reason)
+                self.state.mark(infohash)
+                self.state.save(self._state_path())
+                return
+
+            self._stats["matched"] += 1
+            rel = result.release
+            if rel is None:  # defensive; match_release guarantees this is set
+                log.warning("matched but release is None for %s", name)
+                self.state.mark(infohash)
+                self.state.save(self._state_path())
+                return
+            log.info(
+                "matched %s -> %s (score=%.2f, %s)",
+                name,
+                rel.get("title"),
+                result.score,
+                result.reason,
+            )
+
+            # 3. Download the .torrent from Prowlarr.
+            dest_index = self._destination_indexer_id(tracker)
+            torrent_bytes = self.prowlarr.download_torrent(dest_index, rel["guid"])
+
+            # 4. Write the .torrent to the injection directory.
+            injection_dir = Path(
+                self.config.injection_link_directory or "/data/fertilizer/torrent-files"
+            )
+            injection_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = "".join(c for c in rel.get("title", name) if c.isalnum() or c in " -_.")[
+                :200
+            ]
+            torrent_path = injection_dir / f"{safe_name}.torrent"
+            torrent_path.write_bytes(torrent_bytes)
+            log.info("wrote %s (%d bytes)", torrent_path, len(torrent_bytes))
+
+            # 5. Link the data (symlink/hardlink/none).
+            dest_category = self._destination_category(tracker)
+            dest_save_path = self._destination_save_path(save_path, dest_category, name)
+            if self.config.link_type != "none" and save_path:
+                files, dirs, errs = create_links(
+                    source_path=save_path,
+                    dest_path=dest_save_path,
+                    link_type=self.config.link_type,
+                )
+                log.info("linked %d files (%d dirs, %d errors)", files, dirs, errs)
+
+            # 6. Inject into qBittorrent.
+            if self.config.inject_torrents:
+                self.qbit.add_torrent_file(
+                    torrent_path=str(torrent_path),
+                    category=dest_category,
+                    save_path=dest_save_path,
+                    skip_checking=False,
+                )
+                self._stats["injected"] += 1
+                log.info("injected %s into category %s", name, dest_category)
+
+            # 7. Mark processed.
+            self.state.mark(infohash)
+            self.state.save(self._state_path())
+
+        except ProwlarrError as e:
+            log.error("Prowlarr error processing %s: %s", name, e)
+            self._stats["errors"] += 1
+        except Exception as e:
+            log.exception("error processing %s: %s", name, e)
+            self._stats["errors"] += 1
+
+    def _destination_save_path(self, source_save_path: str, dest_category: str, name: str) -> str:
+        """Compute the save path for the destination torrent.
+
+        Mirrors cross-seed's flatLinking=false: per-tracker subfolder under the
+        same parent as the source.
+        """
+        if not source_save_path:
+            return ""
+        parent = str(Path(source_save_path).parent)
+        return str(Path(parent) / dest_category / name)
+
+    def _state_path(self) -> Path:
+        return Path(self.config.injection_link_directory or ".") / "fertilizer-state.json"
+
+    # --- main loop ---
+    def run_once(self) -> None:
+        """One polling cycle: check all monitored categories."""
+        for category in self.config.source_category_list:
+            try:
+                torrents = self.qbit.torrents_by_category(category)
+            except Exception as e:
+                log.error("could not list torrents for category %s: %s", category, e)
+                continue
+            log.info("category %s: %d torrents", category, len(torrents))
+            for t in torrents:
+                self.process_torrent(t)
+
+        log.info(
+            "cycle complete: checked=%d matched=%d injected=%d errors=%d",
+            self._stats["checked"],
+            self._stats["matched"],
+            self._stats["injected"],
+            self._stats["errors"],
+        )
+
+    def run_forever(self) -> None:
+        """Poll qBittorrent every poll_interval seconds."""
+        log.info(
+            "starting daemon: qbit=%s prowlarr=%s categories=%s link=%s match=%s",
+            self.config.qbittorrent_url,
+            self.config.prowlarr_url,
+            self.config.source_category_list,
+            self.config.link_type,
+            self.config.match_mode,
+        )
+        while True:
+            try:
+                self.run_once()
+            except KeyboardInterrupt:
+                log.info("stopped by user")
+                break
+            except Exception as e:
+                log.exception("cycle failed: %s", e)
+            time.sleep(self.config.poll_interval)

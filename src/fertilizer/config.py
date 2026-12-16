@@ -1,26 +1,70 @@
-"""Configuration management for fertilizer-ng."""
+"""Configuration management for fertilizer-ng.
 
-import os
-from typing import Optional
+All configuration is read from environment variables (and an optional
+``.env`` file), so secrets like tracker keys are never committed. This mirrors
+the container deployment where everything is wired through env vars.
+"""
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Config(BaseModel):
-    """Application configuration from environment variables."""
-    
-    red_key: Optional[str] = Field(default=None, alias="RED_KEY")
-    ops_key: Optional[str] = Field(default=None, alias="OPS_KEY")
-    qbittorrent_url: str = Field(default="http://localhost:8080", alias="QBITTORRENT_URL")
-    inject_torrents: bool = Field(default=False, alias="INJECT_TORRENTS")
-    injection_link_directory: Optional[str] = Field(default=None, alias="INJECTION_LINK_DIRECTORY")
-    link_type: Optional[str] = Field(default=None, alias="LINK_TYPE")
+class Config(BaseSettings):
+    """Application configuration, populated from environment variables."""
 
-    class Config:
-        env_prefix = ""
-        case_sensitive = False
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # --- Prowlarr (the intermediary to the trackers) ---
+    prowlarr_url: str = Field(default="http://prowlarr:8686", alias="PROWLARR_URL")
+    prowlarr_api_key: str | None = Field(default=None, alias="PROWLARR_API_KEY")
+
+    # Indexer ids in Prowlarr for each tracker.
+    red_index_id: int = Field(default=4, alias="RED_INDEX_ID")
+    ops_index_id: int = Field(default=20, alias="OPS_INDEX_ID")
+
+    # --- qBittorrent ---
+    qbittorrent_url: str = Field(default="http://qbittorrent:8080", alias="QBITTORRENT_URL")
+    # Auth is optional: the test box runs with the WebUI login disabled.
+    qbittorrent_username: str | None = Field(default=None, alias="QBITTORRENT_USERNAME")
+    qbittorrent_password: str | None = Field(default=None, alias="QBITTORRENT_PASSWORD")
+
+    # --- Source categories on qBittorrent (monitor these for new torrents) ---
+    # Redacted and Orpheus torrents live in these categories.
+    source_categories: str = Field(
+        default="redacted.sh,orpheus.network",
+        alias="SOURCE_CATEGORIES",
+    )
+
+    # --- Behaviour ---
+    inject_torrents: bool = Field(default=True, alias="INJECT_TORRENTS")
+    # symlink | hardlink | none
+    link_type: Literal["symlink", "hardlink", "none"] = Field(default="hardlink", alias="LINK_TYPE")
+    # Where the daemon writes injected .torrent files / link trees.
+    injection_link_directory: str | None = Field(default=None, alias="INJECTION_LINK_DIRECTORY")
+    # cross-seed style match modes: strict | flexible | partial
+    match_mode: Literal["strict", "flexible", "partial"] = Field(
+        default="flexible", alias="MATCH_MODE"
+    )
+    # Fuzzy size tolerance as a fraction (e.g. 0.05 == 5%).
+    fuzzy_size_threshold: float = Field(default=0.05, alias="FUZZY_SIZE_THRESHOLD")
+    # Seconds between qBittorrent polling cycles.
+    poll_interval: int = Field(default=300, alias="POLL_INTERVAL")
+    # One-shot run instead of a long-running daemon.
+    dry_run: bool = Field(default=False, alias="DRY_RUN")
+
+    # Convenience: list of source categories as a list.
+    @property
+    def source_category_list(self) -> list[str]:
+        return [c.strip() for c in self.source_categories.split(",") if c.strip()]
 
 
 def load_config() -> Config:
-    """Load configuration from environment variables."""
+    """Load configuration from environment variables (and .env if present)."""
     return Config()

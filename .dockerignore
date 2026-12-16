@@ -1,0 +1,36 @@
+# Git
+.git/
+.gitignore
+
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Local state & secrets
+.env
+state.json
+fertilizer-state.json
+
+# CI / docs (not needed in the runtime image)
+.github/
+tests/
+*.md
+!README.md

@@ -24,6 +24,7 @@ dependencies = [
     "requests>=2.31.0",
     "qbittorrent-api>=2024.12",
     "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
     "pyyaml>=6.0.1",
 ]
 

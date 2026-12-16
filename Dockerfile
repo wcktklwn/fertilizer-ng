@@ -1,22 +1,23 @@
-FROM python:3.11-slim-bookworm as builder
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim-bookworm
+
+# Never write .pyc into the image layer; keep it lean.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
+
+# Install dependencies first for better layer caching.
 COPY pyproject.toml README.md ./
 COPY src/ src/
+RUN pip install --no-cache-dir .
 
-RUN pip install --no-cache-dir build && \
-    python -m build --wheel && \
-    pip install --no-cache-dir dist/*.whl
-
-FROM python:3.11-slim-bookworm
-
-WORKDIR /app
-COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
-COPY --from=builder /usr/local/bin/fertilizer /usr/local/bin/fertilizer
-
-# Non-root user for security
-RUN useradd -r -s /bin/false fertilizer
+# Run as an unprivileged user by default. Override with `docker run -u <uid>:<gid>`
+# if you need a specific UID/GID for the NAS volume mounts.
+RUN useradd --system --create-home --shell /usr/sbin/nologin fertilizer || true
 USER fertilizer
 
+# Default command runs the daemon. Override for one-shot: `docker run ... fertilizer once`
 ENTRYPOINT ["fertilizer"]
-CMD ["--help"]
+CMD ["run"]
