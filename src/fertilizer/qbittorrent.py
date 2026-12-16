@@ -42,9 +42,47 @@ class QbitClient:
         return self._client.app_version
 
     def torrents_by_category(self, category: str) -> list[TorrentDictionary]:
-        """Return all torrents whose category matches."""
+        """Return all torrents whose category matches.
+
+        The qBittorrent Web API category filter is case-sensitive exact-match,
+        so we resolve the configured category against the live category list
+        first (case-insensitive) and fall back to the raw value.
+        """
         self._ensure_auth()
-        return self._client.torrents_info(category=category)
+        resolved = self.resolve_category(category)
+        if resolved is None:
+            return []
+        return self._client.torrents_info(category=resolved)
+
+    def category_names(self) -> list[str]:
+        """Return the live category names currently configured in qBittorrent."""
+        self._ensure_auth()
+        return list(self._client.torrents_categories().keys())
+
+    def resolve_category(self, category: str) -> str | None:
+        """Resolve a configured category name to the live one (case-insensitive).
+
+        Returns the exact live category name, or None if no match. This makes
+        the daemon robust to category naming differences between environments
+        (e.g. 'Redacted' vs 'redacted' vs 'redacted.sh').
+        """
+        try:
+            live = self.category_names()
+        except Exception:
+            return category  # if we can't list, pass through the raw value
+        if not live:
+            return category
+        target = category.strip().lower()
+        # Exact (case-insensitive) match first.
+        for name in live:
+            if name.lower() == target:
+                return name
+        # Then prefix/substring match on the tracker keyword.
+        for name in live:
+            nl = name.lower()
+            if target in nl or nl in target:
+                return name
+        return None
 
     def add_torrent_file(
         self,
