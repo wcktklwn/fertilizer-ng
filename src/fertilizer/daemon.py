@@ -28,9 +28,10 @@ from pathlib import Path
 
 from .config import Config
 from .linking import create_links
-from .matching import MatchResult, match_release
+from .matching import MatchResult, match_release, search_query
 from .prowlarr import ProwlarrClient, ProwlarrError
 from .qbittorrent import QbitClient
+from .status import STATUS
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +78,8 @@ class FertilizerDaemon:
             api_key=config.prowlarr_api_key,
         )
         self.state = ProcessedState.load(state_path or Path("state.json"))
-        self._stats = {"checked": 0, "matched": 0, "injected": 0, "errors": 0}
+        # Share the daemon's counters with the web UI's status object.
+        self._stats = STATUS.stats
 
     # --- tracker <-> category mapping ---
     def _tracker_for_category(self, category: str) -> str | None:
@@ -95,11 +97,20 @@ class FertilizerDaemon:
             return self.config.ops_index_id
         return self.config.red_index_id
 
-    def _destination_category(self, source_tracker: str) -> str:
-        """qBittorrent category for the *other* tracker."""
-        if source_tracker == "RED":
-            return "orpheus.network"
-        return "redacted.sh"
+    def _destination_category(self, source_category: str) -> str:
+        """qBittorrent category for the *other* tracker.
+
+        Derived from the monitored source categories so it matches the actual
+        category names in use (e.g. 'Orpheus' vs 'orpheus.network').
+        """
+        cats = self.config.source_category_list
+        others = [c for c in cats if c.lower() != source_category.lower()]
+        if others:
+            return others[0]
+        # Fallback when only one source category is configured.
+        if "redacted" in source_category.lower():
+            return "Orpheus"
+        return "Redacted"
 
     # --- core per-torrent processing ---
     def process_torrent(self, torrent: dict) -> None:
@@ -122,15 +133,19 @@ class FertilizerDaemon:
             return
 
         log.info("processing %s (tracker=%s size=%d)", name, tracker, size)
+        dest_tracker = "OPS" if tracker == "RED" else "RED"
+        dest_category = self._destination_category(category)
 
         try:
             # 1. Search Prowlarr on the destination indexer.
             releases = self.prowlarr.search(
-                query=name,
+                query=search_query(name),
                 indexer_ids=[self._destination_indexer_id(tracker)],
             )
             if not releases:
                 log.info("no Prowlarr results for %s", name)
+                self._stats["no_match"] += 1
+                STATUS.add_event(name, tracker, category, "no_results", dest_tracker=dest_tracker)
                 self.state.mark(infohash)
                 self.state.save(self._state_path())
                 return
@@ -146,6 +161,15 @@ class FertilizerDaemon:
             )
             if not result.matched:
                 log.info("no match for %s: %s", name, result.reason)
+                self._stats["no_match"] += 1
+                STATUS.add_event(
+                    name,
+                    tracker,
+                    category,
+                    "no_match",
+                    dest_tracker=dest_tracker,
+                    detail=result.reason,
+                )
                 self.state.mark(infohash)
                 self.state.save(self._state_path())
                 return
@@ -157,13 +181,32 @@ class FertilizerDaemon:
                 self.state.mark(infohash)
                 self.state.save(self._state_path())
                 return
+            matched_title = rel.get("title")
             log.info(
                 "matched %s -> %s (score=%.2f, %s)",
                 name,
-                rel.get("title"),
+                matched_title,
                 result.score,
                 result.reason,
             )
+
+            # Dry-run: report the match but don't download, link, or inject.
+            if self.config.dry_run:
+                log.info("[dry-run] would cross-seed %s as %s", name, matched_title)
+                STATUS.add_event(
+                    name,
+                    tracker,
+                    category,
+                    "dry_run",
+                    matched_title=matched_title,
+                    dest_tracker=dest_tracker,
+                    dest_category=dest_category,
+                    score=result.score,
+                    detail="[dry-run] " + result.reason,
+                )
+                self.state.mark(infohash)
+                self.state.save(self._state_path())
+                return
 
             # 3. Download the .torrent from Prowlarr.
             dest_index = self._destination_indexer_id(tracker)
@@ -174,7 +217,7 @@ class FertilizerDaemon:
                 self.config.injection_link_directory or "/data/fertilizer/torrent-files"
             )
             injection_dir.mkdir(parents=True, exist_ok=True)
-            safe_name = "".join(c for c in rel.get("title", name) if c.isalnum() or c in " -_.")[
+            safe_name = "".join(c for c in (matched_title or name) if c.isalnum() or c in " -_.")[
                 :200
             ]
             torrent_path = injection_dir / f"{safe_name}.torrent"
@@ -182,7 +225,6 @@ class FertilizerDaemon:
             log.info("wrote %s (%d bytes)", torrent_path, len(torrent_bytes))
 
             # 5. Link the data (symlink/hardlink/none).
-            dest_category = self._destination_category(tracker)
             dest_save_path = self._destination_save_path(save_path, dest_category, name)
             if self.config.link_type != "none" and save_path:
                 files, dirs, errs = create_links(
@@ -193,7 +235,9 @@ class FertilizerDaemon:
                 log.info("linked %d files (%d dirs, %d errors)", files, dirs, errs)
 
             # 6. Inject into qBittorrent.
+            injected = False
             if self.config.inject_torrents:
+                self.qbit.create_category(dest_category)
                 self.qbit.add_torrent_file(
                     torrent_path=str(torrent_path),
                     category=dest_category,
@@ -201,7 +245,20 @@ class FertilizerDaemon:
                     skip_checking=False,
                 )
                 self._stats["injected"] += 1
+                injected = True
                 log.info("injected %s into category %s", name, dest_category)
+
+            STATUS.add_event(
+                name,
+                tracker,
+                category,
+                "injected" if injected else "matched",
+                matched_title=matched_title,
+                dest_tracker=dest_tracker,
+                dest_category=dest_category,
+                score=result.score,
+                detail=result.reason,
+            )
 
             # 7. Mark processed.
             self.state.mark(infohash)
@@ -210,9 +267,15 @@ class FertilizerDaemon:
         except ProwlarrError as e:
             log.error("Prowlarr error processing %s: %s", name, e)
             self._stats["errors"] += 1
+            STATUS.add_event(
+                name, tracker, category, "error", dest_tracker=dest_tracker, detail=str(e)
+            )
         except Exception as e:
             log.exception("error processing %s: %s", name, e)
             self._stats["errors"] += 1
+            STATUS.add_event(
+                name, tracker, category, "error", dest_tracker=dest_tracker, detail=str(e)
+            )
 
     def _destination_save_path(self, source_save_path: str, dest_category: str, name: str) -> str:
         """Compute the save path for the destination torrent.
@@ -231,7 +294,11 @@ class FertilizerDaemon:
     # --- main loop ---
     def run_once(self) -> None:
         """One polling cycle: check all monitored categories."""
+        processed_this_cycle = 0
+        limit = self.config.max_torrents_per_cycle
         for category in self.config.source_category_list:
+            if limit and processed_this_cycle >= limit:
+                break
             try:
                 torrents = self.qbit.torrents_by_category(category)
             except Exception as e:
@@ -239,15 +306,46 @@ class FertilizerDaemon:
                 continue
             log.info("category %s: %d torrents", category, len(torrents))
             for t in torrents:
+                if limit and processed_this_cycle >= limit:
+                    log.info("reached max_torrents_per_cycle=%d; ending cycle", limit)
+                    break
                 self.process_torrent(t)
+                processed_this_cycle += 1
 
+        STATUS.end_cycle()
         log.info(
-            "cycle complete: checked=%d matched=%d injected=%d errors=%d",
+            "cycle complete: checked=%d matched=%d injected=%d no_match=%d errors=%d",
             self._stats["checked"],
             self._stats["matched"],
             self._stats["injected"],
+            self._stats.get("no_match", 0),
             self._stats["errors"],
         )
+
+    def _start_web_server(self) -> None:
+        """Start the web UI in a background thread (if enabled)."""
+        if not self.config.web_enabled:
+            return
+        try:
+            import threading
+
+            import uvicorn
+
+            from .webui import app
+        except ImportError:
+            log.warning("web UI disabled: install fastapi/uvicorn to enable it")
+            return
+        uv_config = uvicorn.Config(
+            app,
+            host=self.config.web_host,
+            port=self.config.web_port,
+            log_level="warning",
+            access_log=False,
+        )
+        server = uvicorn.Server(uv_config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        log.info("web UI listening on http://%s:%d", self.config.web_host, self.config.web_port)
 
     def run_forever(self) -> None:
         """Poll qBittorrent every poll_interval seconds."""
@@ -259,12 +357,17 @@ class FertilizerDaemon:
             self.config.link_type,
             self.config.match_mode,
         )
-        while True:
-            try:
-                self.run_once()
-            except KeyboardInterrupt:
-                log.info("stopped by user")
-                break
-            except Exception as e:
-                log.exception("cycle failed: %s", e)
-            time.sleep(self.config.poll_interval)
+        self._start_web_server()
+        STATUS.start()
+        try:
+            while True:
+                try:
+                    self.run_once()
+                except KeyboardInterrupt:
+                    log.info("stopped by user")
+                    break
+                except Exception as e:
+                    log.exception("cycle failed: %s", e)
+                time.sleep(self.config.poll_interval)
+        finally:
+            STATUS.stop()

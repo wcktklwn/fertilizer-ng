@@ -1,6 +1,6 @@
 """Tests for the matching module."""
 
-from fertilizer.matching import match_release, normalize_title
+from fertilizer.matching import match_release, normalize_title, search_query
 
 
 def _rel(title, size, infohash=""):
@@ -54,3 +54,17 @@ def test_partial_mode_ignores_title():
     releases = [_rel("Completely.Unrelated.Title", 1_000_000)]
     result = match_release(source_name, source_size, releases, mode="partial")
     assert result.matched  # size matches, title irrelevant in partial mode
+
+
+def test_search_query_strips_tags_and_normalizes():
+    # Full release names with bracketed tags/years return 0 Prowlarr hits, so the
+    # search query must be cleaned down to the core title.
+    assert (
+        search_query("Bullet for My Valentine - Scream Aim Fire (2008) [FLAC]")
+        == "Bullet for My Valentine - Scream Aim Fire"
+    )
+    assert search_query("The Prodigy - Breathe (1996) [WEB FLAC]") == "The Prodigy - Breathe"
+    # Scene-style underscores normalize to spaces.
+    assert search_query("Artist_Name_Song_2020") == "Artist Name Song 2020"
+    # Curly-brace label/catalog tags are stripped.
+    assert search_query("Album {Some Records, 123456}") == "Album"

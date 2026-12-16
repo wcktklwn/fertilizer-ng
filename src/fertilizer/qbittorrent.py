@@ -39,7 +39,9 @@ class QbitClient:
 
     @property
     def version(self) -> str:
-        return self._client.app_version
+        av = self._client.app_version
+        # app_version is a method in some qbittorrent-api versions, a property in others.
+        return av() if callable(av) else av
 
     def torrents_by_category(self, category: str) -> list[TorrentDictionary]:
         """Return all torrents whose category matches.

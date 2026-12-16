@@ -61,6 +61,22 @@ def normalize_title(title: str) -> str:
     return t
 
 
+def search_query(name: str) -> str:
+    """Clean a torrent name into a Prowlarr-friendly search query.
+
+    Prowlarr's search returns zero hits for full release/scene names that carry
+    bracketed tags, years, or format labels (e.g. "X (2008) [FLAC]"), so we
+    strip those groups and normalize separators, leaving the core title. The
+    match step (size + fuzzy title) then narrows candidates to the right release.
+    """
+    q = re.sub(r"\[[^\]]*\]", " ", name)  # [FLAC], [WEB FLAC]
+    q = re.sub(r"\{[^}]*\}", " ", q)  # {label, catalog #}
+    q = re.sub(r"\([^)]*\)", " ", q)  # (2008), (Deluxe Edition)
+    q = q.replace("_", " ")  # scene-style underscores
+    q = re.sub(r"\s+", " ", q).strip()
+    return q
+
+
 def _size_within_threshold(source_size: int, release_size: int, threshold: float) -> bool:
     """True if release_size is within `threshold` (fraction) of source_size."""
     if source_size <= 0 or release_size <= 0:

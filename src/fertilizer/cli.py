@@ -23,6 +23,12 @@ def _setup_logging(verbose: bool) -> None:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+    # Mirror log records into the web UI's status buffer.
+    from .status import StatusLogHandler
+
+    root = logging.getLogger()
+    if not any(isinstance(h, StatusLogHandler) for h in root.handlers):
+        root.addHandler(StatusLogHandler())
 
 
 def cmd_check(args: argparse.Namespace) -> int:

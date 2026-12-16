@@ -26,6 +26,8 @@ dependencies = [
     "pydantic>=2.5.0",
     "pydantic-settings>=2.1.0",
     "pyyaml>=6.0.1",
+    "fastapi>=0.110.0",
+    "uvicorn>=0.27.0",
 ]
 
 [project.optional-dependencies]
@@ -58,6 +60,10 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# The web dashboard is an embedded HTML/CSS/JS template; long lines are expected.
+"src/fertilizer/webui.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

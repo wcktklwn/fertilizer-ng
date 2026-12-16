@@ -58,6 +58,13 @@ class Config(BaseSettings):
     poll_interval: int = Field(default=300, alias="POLL_INTERVAL")
     # One-shot run instead of a long-running daemon.
     dry_run: bool = Field(default=False, alias="DRY_RUN")
+    # Cap torrents processed per cycle (0 = unlimited). Useful for testing.
+    max_torrents_per_cycle: int = Field(default=0, alias="MAX_TORREENTS_PER_CYCLE")
+
+    # --- Web UI ---
+    web_enabled: bool = Field(default=True, alias="WEB_ENABLED")
+    web_host: str = Field(default="0.0.0.0", alias="WEB_HOST")
+    web_port: int = Field(default=8181, alias="WEB_PORT")
 
     # Convenience: list of source categories as a list.
     @property
