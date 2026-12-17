@@ -9,8 +9,9 @@ both seeds run off a single copy.
 
 - **RED ↔ OPS matching** via Prowlarr, with `strict` / `flexible` / `partial`
   match modes and a fuzzy size tolerance
-- **qBittorrent integration**: monitors your source categories, injects matched
-  torrents automatically, and mirrors the data with hardlinks or symlinks
+- **qBittorrent or rTorrent/ruTorrent**: monitors your download client's source
+  categories/labels, injects matched torrents automatically, and mirrors the
+  data with hardlinks or symlinks
 - **Web UI**: live stats, recent matches, and logs at `http://<host>:8181`
 - **Dry-run mode**: report what would be cross-seeded without touching anything
 - **Multi-arch Docker image**: `linux/amd64` and `linux/arm64` on GHCR
@@ -77,8 +78,12 @@ working directory works too), so secrets never need to be baked into the image.
 | `QBITTORRENT_URL` | `http://qbittorrent:8080` | qBittorrent WebUI URL |
 | `QBITTORRENT_USERNAME` | — | qBittorrent username (optional when WebUI auth is off) |
 | `QBITTORRENT_PASSWORD` | — | qBittorrent password |
-| `SOURCE_CATEGORIES` | `redacted.sh,orpheus.network` | qBittorrent categories to monitor |
-| `INJECT_TORRENTS` | `true` | Inject matched torrents into qBittorrent |
+| `CLIENT_TYPE` | `qbittorrent` | `qbittorrent` or `rtorrent` — which client to monitor and inject into |
+| `RTORRENT_URL` | — | rTorrent endpoint (**required** when `CLIENT_TYPE=rtorrent`): `http(s)://host/RPC2`, `scgi://host:port`, or `scgi:///path/to/socket` |
+| `RTORRENT_USERNAME` | — | Basic-auth user for the HTTP RPC endpoint (if required) |
+| `RTORRENT_PASSWORD` | — | Basic-auth password for the HTTP RPC endpoint (if required) |
+| `SOURCE_CATEGORIES` | `redacted.sh,orpheus.network` | qBittorrent categories / ruTorrent labels to monitor |
+| `INJECT_TORRENTS` | `true` | Inject matched torrents into the download client |
 | `LINK_TYPE` | `hardlink` | `hardlink`, `symlink`, or `none` |
 | `STATE_FILE` | `fertilizer-state.json` | Where processed-infohash state is stored; point at a persisted mount in containers |
 | `MATCH_MODE` | `flexible` | `strict`, `flexible`, or `partial` |
@@ -96,12 +101,27 @@ working directory works too), so secrets never need to be baked into the image.
 > and destination on the same filesystem; use `LINK_TYPE=symlink` across
 > filesystems.
 
+## rTorrent / ruTorrent
+
+Set `CLIENT_TYPE=rtorrent` and point `RTORRENT_URL` at rTorrent's RPC:
+
+- `http://rutorrent:80/RPC2` — XML-RPC through ruTorrent's Apache endpoint
+  (basic auth via `RTORRENT_USERNAME`/`RTORRENT_PASSWORD` if configured)
+- `scgi://rutorrent:5000` — direct SCGI (`network.scgi.open_port`)
+- `scgi:///var/run/rtorrent.sock` — direct SCGI unix socket (`network.scgi.open_local`)
+
+ruTorrent has no categories — labels (the `d.custom1` field) play that role:
+`SOURCE_CATEGORIES` is matched against label values, injected torrents get the
+destination tracker's label, and after injection fertilizer-ng rechecks the
+linked data (`d.pause` + `d.check_hash`) before starting the seed. Paths work
+like qBittorrent: mount your data at the exact paths rTorrent reports.
+
 ## CLI
 
 ```bash
 fertilizer run      # daemon: poll forever (container default)
 fertilizer once     # single polling cycle
-fertilizer check    # connectivity check (qBittorrent + Prowlarr)
+fertilizer check    # connectivity check (torrent client + Prowlarr)
 fertilizer --version
 ```
 

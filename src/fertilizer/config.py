@@ -7,7 +7,7 @@ the container deployment where everything is wired through env vars.
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,7 +36,19 @@ class Config(BaseSettings):
     qbittorrent_username: str | None = Field(default=None, alias="QBITTORRENT_USERNAME")
     qbittorrent_password: str | None = Field(default=None, alias="QBITTORRENT_PASSWORD")
 
-    # --- Source categories on qBittorrent (monitor these for new torrents) ---
+    # --- Torrent client ---
+    # CLIENT_TYPE selects the download client the daemon monitors + injects into.
+    client_type: Literal["qbittorrent", "rtorrent"] = Field(
+        default="qbittorrent", alias="CLIENT_TYPE"
+    )
+    # rTorrent endpoint: http(s)://host/RPC2 (ruTorrent's Apache XML-RPC),
+    # scgi://host:port (network.scgi.open_port) or scgi:///path/to/socket
+    # (network.scgi.open_local). Required when CLIENT_TYPE=rtorrent.
+    rtorrent_url: str | None = Field(default=None, alias="RTORRENT_URL")
+    rtorrent_username: str | None = Field(default=None, alias="RTORRENT_USERNAME")
+    rtorrent_password: str | None = Field(default=None, alias="RTORRENT_PASSWORD")
+
+    # --- Source categories/labels to monitor for new torrents ---
     # Redacted and Orpheus torrents live in these categories.
     source_categories: str = Field(
         default="redacted.sh,orpheus.network",
@@ -72,6 +84,12 @@ class Config(BaseSettings):
     @property
     def source_category_list(self) -> list[str]:
         return [c.strip() for c in self.source_categories.split(",") if c.strip()]
+
+    @model_validator(mode="after")
+    def _rtorrent_requires_url(self) -> "Config":
+        if self.client_type == "rtorrent" and not self.rtorrent_url:
+            raise ValueError("RTORRENT_URL is required when CLIENT_TYPE=rtorrent")
+        return self
 
 
 def load_config() -> Config:

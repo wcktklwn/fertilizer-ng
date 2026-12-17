@@ -40,13 +40,14 @@ def cmd_check(args: argparse.Namespace) -> int:
     daemon = FertilizerDaemon(config)
 
     ok = True
-    # qBittorrent
+    # Torrent client (qBittorrent or rTorrent)
+    client_url = config.rtorrent_url if config.client_type == "rtorrent" else config.qbittorrent_url
     try:
-        version = daemon.qbit.version
-        print(f"[ok] qBittorrent reachable at {config.qbittorrent_url} (v{version})")
+        version = daemon.client.version
+        print(f"[ok] torrent client ({config.client_type}) reachable at {client_url} (v{version})")
     except Exception as e:
         ok = False
-        print(f"[FAIL] qBittorrent at {config.qbittorrent_url}: {e}")
+        print(f"[FAIL] torrent client ({config.client_type}) at {client_url}: {e}")
 
     # Prowlarr
     try:
@@ -84,7 +85,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="fertilizer",
-        description="Cross-seed RED <-> OPS via qBittorrent + Prowlarr",
+        description="Cross-seed RED <-> OPS via Prowlarr + qBittorrent/rTorrent",
     )
     parser.add_argument("--version", action="version", version=f"fertilizer-ng {__version__}")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")

@@ -16,6 +16,8 @@ def test_config_defaults(monkeypatch):
     # we assert the code's defaults rather than a developer's local config.
     for var in [
         "PROWLARR_URL",
+        "CLIENT_TYPE",
+        "RTORRENT_URL",
         "QBITTORRENT_URL",
         "LINK_TYPE",
         "MATCH_MODE",
@@ -28,6 +30,7 @@ def test_config_defaults(monkeypatch):
     monkeypatch.setenv("OPS_INDEX_ID", "2")
     config = Config(_env_file=None)
     assert config.prowlarr_url == "http://prowlarr:9696"
+    assert config.client_type == "qbittorrent"
     assert config.link_type == "hardlink"
     assert config.match_mode == "flexible"
     assert config.source_category_list == ["redacted.sh", "orpheus.network"]
@@ -56,3 +59,22 @@ def test_config_from_env(monkeypatch):
     assert config.match_mode == "strict"
     assert config.red_index_id == 7
     assert config.ops_index_id == 12
+
+
+def test_rtorrent_requires_url(monkeypatch):
+    monkeypatch.setenv("CLIENT_TYPE", "rtorrent")
+    monkeypatch.delenv("RTORRENT_URL", raising=False)
+    monkeypatch.setenv("RED_INDEX_ID", "1")
+    monkeypatch.setenv("OPS_INDEX_ID", "2")
+    with pytest.raises(ValidationError):
+        Config(_env_file=None)
+
+
+def test_rtorrent_from_env(monkeypatch):
+    monkeypatch.setenv("CLIENT_TYPE", "rtorrent")
+    monkeypatch.setenv("RTORRENT_URL", "http://rutorrent:80/RPC2")
+    monkeypatch.setenv("RED_INDEX_ID", "1")
+    monkeypatch.setenv("OPS_INDEX_ID", "2")
+    config = Config(_env_file=None)
+    assert config.client_type == "rtorrent"
+    assert config.rtorrent_url == "http://rutorrent:80/RPC2"

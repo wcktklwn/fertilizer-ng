@@ -1,18 +1,19 @@
 """fertilizer-ng daemon.
 
-Monitors qBittorrent for new torrents in the configured source categories
-(redacted.sh, orpheus.network), searches Prowlarr for the same release on the
-*other* tracker, and injects + links it so cross-seeding happens automatically.
+Monitors your download client (qBittorrent or rTorrent/ruTorrent) for new
+torrents in the configured source categories (redacted.sh, orpheus.network),
+searches Prowlarr for the same release on the *other* tracker, and injects +
+links it so cross-seeding happens automatically.
 
 Flow per new torrent:
 1. Detect a torrent in a monitored category that hasn't been processed.
-2. Determine source tracker (RED or OPS) from the qBittorrent category.
+2. Determine source tracker (RED or OPS) from the torrent's category.
 3. Search Prowlarr on the *destination* indexer for the release name.
 4. Match the best cross-tracker release (size + fuzzy title).
 5. Download the .torrent from Prowlarr, write it to the injection dir.
 6. Create the link tree (symlink/hardlink/none) at the destination save path.
-7. Add the torrent to qBittorrent with the destination category + save path.
-8. Force recheck so qBittorrent validates the linked data.
+7. Add the torrent to the client with the destination category/label + save path.
+8. Recheck so the client validates the linked data.
 
 State (which torrents were already processed) is kept in a small JSON file so
 restarts don't reprocess everything.
@@ -26,11 +27,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .clients import create_torrent_client
 from .config import Config
 from .linking import create_links
 from .matching import MatchResult, match_release, search_query
 from .prowlarr import ProwlarrClient, ProwlarrError
-from .qbittorrent import QbitClient
 from .status import STATUS
 
 log = logging.getLogger(__name__)
@@ -68,11 +69,7 @@ class FertilizerDaemon:
 
     def __init__(self, config: Config, state_path: Path | None = None):
         self.config = config
-        self.qbit = QbitClient(
-            host=config.qbittorrent_url,
-            username=config.qbittorrent_username,
-            password=config.qbittorrent_password,
-        )
+        self.client = create_torrent_client(config)
         self.prowlarr = ProwlarrClient(
             base_url=config.prowlarr_url,
             api_key=config.prowlarr_api_key,
@@ -83,7 +80,7 @@ class FertilizerDaemon:
 
     # --- tracker <-> category mapping ---
     def _tracker_for_category(self, category: str) -> str | None:
-        """Map a qBittorrent category to a tracker name."""
+        """Map a client category/label to a tracker name."""
         cat = category.lower()
         if "redacted" in cat or cat == "red":
             return "RED"
@@ -98,7 +95,7 @@ class FertilizerDaemon:
         return self.config.red_index_id
 
     def _destination_category(self, source_category: str) -> str:
-        """qBittorrent category for the *other* tracker.
+        """Destination category/label for the *other* tracker.
 
         Derived from the monitored source categories so it matches the actual
         category names in use (e.g. 'Orpheus' vs 'orpheus.network').
@@ -114,7 +111,7 @@ class FertilizerDaemon:
 
     # --- core per-torrent processing ---
     def process_torrent(self, torrent: dict) -> None:
-        """Process a single qBittorrent torrent dict."""
+        """Process a single torrent dict from the download client."""
         infohash = torrent.get("hash", "")
         name = torrent.get("name", "")
         category = torrent.get("category", "")
@@ -223,11 +220,11 @@ class FertilizerDaemon:
                 )
                 log.info("linked %d files (%d dirs, %d errors)", files, dirs, errs)
 
-            # 5. Inject into qBittorrent.
+            # 5. Inject into the torrent client.
             injected = False
             if self.config.inject_torrents:
-                self.qbit.create_category(dest_category)
-                self.qbit.add_torrent(
+                self.client.create_category(dest_category)
+                self.client.add_torrent(
                     torrent=torrent_bytes,
                     category=dest_category,
                     save_path=dest_save_path,
@@ -289,7 +286,7 @@ class FertilizerDaemon:
             if limit and processed_this_cycle >= limit:
                 break
             try:
-                torrents = self.qbit.torrents_by_category(category)
+                torrents = self.client.torrents_by_category(category)
             except Exception as e:
                 log.error("could not list torrents for category %s: %s", category, e)
                 continue
@@ -337,10 +334,12 @@ class FertilizerDaemon:
         log.info("web UI listening on http://%s:%d", self.config.web_host, self.config.web_port)
 
     def run_forever(self) -> None:
-        """Poll qBittorrent every poll_interval seconds."""
+        """Poll the torrent client every poll_interval seconds."""
+        client_url = self.config.rtorrent_url or self.config.qbittorrent_url
         log.info(
-            "starting daemon: qbit=%s prowlarr=%s categories=%s link=%s match=%s",
-            self.config.qbittorrent_url,
+            "starting daemon: client=%s url=%s prowlarr=%s categories=%s link=%s match=%s",
+            self.config.client_type,
+            client_url,
             self.config.prowlarr_url,
             self.config.source_category_list,
             self.config.link_type,
