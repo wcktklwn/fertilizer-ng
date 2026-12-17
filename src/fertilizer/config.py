@@ -22,12 +22,13 @@ class Config(BaseSettings):
     )
 
     # --- Prowlarr (the intermediary to the trackers) ---
-    prowlarr_url: str = Field(default="http://prowlarr:8686", alias="PROWLARR_URL")
+    prowlarr_url: str = Field(default="http://prowlarr:9696", alias="PROWLARR_URL")
     prowlarr_api_key: str | None = Field(default=None, alias="PROWLARR_API_KEY")
 
-    # Indexer ids in Prowlarr for each tracker.
-    red_index_id: int = Field(default=4, alias="RED_INDEX_ID")
-    ops_index_id: int = Field(default=20, alias="OPS_INDEX_ID")
+    # Indexer ids in Prowlarr for each tracker. These vary between
+    # installations, so there are no defaults — set them explicitly.
+    red_index_id: int = Field(alias="RED_INDEX_ID")
+    ops_index_id: int = Field(alias="OPS_INDEX_ID")
 
     # --- qBittorrent ---
     qbittorrent_url: str = Field(default="http://qbittorrent:8080", alias="QBITTORRENT_URL")

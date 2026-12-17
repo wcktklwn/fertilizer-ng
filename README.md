@@ -29,8 +29,10 @@ docker compose up -d
 Example `.env`:
 
 ```bash
-PROWLARR_URL=http://prowlarr:8686
-PROWLARR_API_KEY=your-p...-key
+PROWLARR_URL=http://prowlarr:9696
+PROWLARR_API_KEY=***
+RED_INDEX_ID=<your-red-indexer-id>
+OPS_INDEX_ID=<your-ops-indexer-id>
 QBITTORRENT_URL=http://qbittorrent:8080
 LINK_TYPE=hardlink
 ```
@@ -68,10 +70,10 @@ working directory works too), so secrets never need to be baked into the image.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `PROWLARR_URL` | `http://prowlarr:8686` | Prowlarr base URL |
+| `PROWLARR_URL` | `http://prowlarr:9696` | Prowlarr base URL |
 | `PROWLARR_API_KEY` | — | Prowlarr API key (**required**) |
-| `RED_INDEX_ID` | `4` | Prowlarr indexer id for RED |
-| `OPS_INDEX_ID` | `20` | Prowlarr indexer id for OPS |
+| `RED_INDEX_ID` | — | Prowlarr indexer id for RED (**required** — varies per installation) |
+| `OPS_INDEX_ID` | — | Prowlarr indexer id for OPS (**required** — varies per installation) |
 | `QBITTORRENT_URL` | `http://qbittorrent:8080` | qBittorrent WebUI URL |
 | `QBITTORRENT_USERNAME` | — | qBittorrent username (optional when WebUI auth is off) |
 | `QBITTORRENT_PASSWORD` | — | qBittorrent password |
