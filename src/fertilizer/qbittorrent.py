@@ -86,23 +86,28 @@ class QbitClient:
                 return name
         return None
 
-    def add_torrent_file(
+    def add_torrent(
         self,
-        torrent_path: str,
+        torrent: bytes,
         category: str,
         save_path: str | None = None,
         skip_checking: bool = False,
         paused: bool = False,
     ) -> None:
-        """Add a .torrent file by filesystem path.
+        """Add a torrent from raw .torrent bytes — no filesystem staging.
 
         ``skip_checking=True`` lets qBittorrent trust the existing data without
         a full recheck; we still force a quick check after linking.
         """
         self._ensure_auth()
-        log.info("adding torrent %s (category=%s save_path=%s)", torrent_path, category, save_path)
+        log.info(
+            "adding torrent (%d bytes, category=%s save_path=%s)",
+            len(torrent),
+            category,
+            save_path,
+        )
         self._client.torrents_add(
-            torrent_files=torrent_path,
+            torrent_files=torrent,
             category=category,
             save_path=save_path,
             is_skip_checking=skip_checking,

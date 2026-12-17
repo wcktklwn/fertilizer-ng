@@ -208,23 +208,12 @@ class FertilizerDaemon:
                 self.state.save(self._state_path())
                 return
 
-            # 3. Download the .torrent from Prowlarr.
+            # 3. Download the .torrent from Prowlarr. The bytes stay in memory —
+            #    nothing is staged on disk; they go straight to qBittorrent.
             dest_index = self._destination_indexer_id(tracker)
             torrent_bytes = self.prowlarr.download_torrent(dest_index, rel["guid"])
 
-            # 4. Write the .torrent to the injection directory.
-            injection_dir = Path(
-                self.config.injection_link_directory or "/data/fertilizer/torrent-files"
-            )
-            injection_dir.mkdir(parents=True, exist_ok=True)
-            safe_name = "".join(c for c in (matched_title or name) if c.isalnum() or c in " -_.")[
-                :200
-            ]
-            torrent_path = injection_dir / f"{safe_name}.torrent"
-            torrent_path.write_bytes(torrent_bytes)
-            log.info("wrote %s (%d bytes)", torrent_path, len(torrent_bytes))
-
-            # 5. Link the data (symlink/hardlink/none).
+            # 4. Link the data (symlink/hardlink/none).
             dest_save_path = self._destination_save_path(save_path, dest_category, name)
             if self.config.link_type != "none" and save_path:
                 files, dirs, errs = create_links(
@@ -234,12 +223,12 @@ class FertilizerDaemon:
                 )
                 log.info("linked %d files (%d dirs, %d errors)", files, dirs, errs)
 
-            # 6. Inject into qBittorrent.
+            # 5. Inject into qBittorrent.
             injected = False
             if self.config.inject_torrents:
                 self.qbit.create_category(dest_category)
-                self.qbit.add_torrent_file(
-                    torrent_path=str(torrent_path),
+                self.qbit.add_torrent(
+                    torrent=torrent_bytes,
                     category=dest_category,
                     save_path=dest_save_path,
                     skip_checking=False,
@@ -260,7 +249,7 @@ class FertilizerDaemon:
                 detail=result.reason,
             )
 
-            # 7. Mark processed.
+            # 6. Mark processed.
             self.state.mark(infohash)
             self.state.save(self._state_path())
 
@@ -289,7 +278,7 @@ class FertilizerDaemon:
         return str(Path(parent) / dest_category / name)
 
     def _state_path(self) -> Path:
-        return Path(self.config.injection_link_directory or ".") / "fertilizer-state.json"
+        return Path(self.config.state_file)
 
     # --- main loop ---
     def run_once(self) -> None:

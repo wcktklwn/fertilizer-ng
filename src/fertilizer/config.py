@@ -46,8 +46,9 @@ class Config(BaseSettings):
     inject_torrents: bool = Field(default=True, alias="INJECT_TORRENTS")
     # symlink | hardlink | none
     link_type: Literal["symlink", "hardlink", "none"] = Field(default="hardlink", alias="LINK_TYPE")
-    # Where the daemon writes injected .torrent files / link trees.
-    injection_link_directory: str | None = Field(default=None, alias="INJECTION_LINK_DIRECTORY")
+    # Where the daemon stores fertilizer-state.json (processed-infohash memory).
+    # In containers, point this at a persisted mount.
+    state_file: str = Field(default="fertilizer-state.json", alias="STATE_FILE")
     # cross-seed style match modes: strict | flexible | partial
     match_mode: Literal["strict", "flexible", "partial"] = Field(
         default="flexible", alias="MATCH_MODE"

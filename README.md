@@ -32,7 +32,6 @@ Example `.env`:
 PROWLARR_URL=http://prowlarr:8686
 PROWLARR_API_KEY=your-p...-key
 QBITTORRENT_URL=http://qbittorrent:8080
-INJECTION_LINK_DIRECTORY=/data/fertilizer/torrent-files
 LINK_TYPE=hardlink
 ```
 
@@ -43,6 +42,7 @@ docker pull ghcr.io/wcktklwn/fertilizer-ng:latest
 docker run -d \
   --name fertilizer-ng \
   --env-file .env \
+  -e STATE_FILE=/data/fertilizer/fertilizer-state.json \
   -p 8181:8181 \
   -v /data/torrents:/data/torrents \
   -v /data/fertilizer:/data/fertilizer \
@@ -78,7 +78,7 @@ working directory works too), so secrets never need to be baked into the image.
 | `SOURCE_CATEGORIES` | `redacted.sh,orpheus.network` | qBittorrent categories to monitor |
 | `INJECT_TORRENTS` | `true` | Inject matched torrents into qBittorrent |
 | `LINK_TYPE` | `hardlink` | `hardlink`, `symlink`, or `none` |
-| `INJECTION_LINK_DIRECTORY` | `/data/fertilizer/torrent-files` | Where injected `.torrent` files, link trees, and `fertilizer-state.json` are written |
+| `STATE_FILE` | `fertilizer-state.json` | Where processed-infohash state is stored; point at a persisted mount in containers |
 | `MATCH_MODE` | `flexible` | `strict`, `flexible`, or `partial` |
 | `FUZZY_SIZE_THRESHOLD` | `0.05` | Fuzzy size tolerance as a fraction (0.05 = 5%) |
 | `POLL_INTERVAL` | `300` | Seconds between qBittorrent polling cycles |
