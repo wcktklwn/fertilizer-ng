@@ -1,0 +1,22 @@
+services:
+  fertilizer-ng:
+    image: ghcr.io/wcktklwn/fertilizer-ng:latest
+    container_name: fertilizer-ng
+    restart: unless-stopped
+    # Secrets and settings live in a .env file next to this compose file
+    # (gitignored). See README.md for every supported variable.
+    env_file: .env
+    ports:
+      - "8181:8181" # web UI
+    volumes:
+      # Torrent data must be mounted with the SAME paths qBittorrent reports,
+      # because save paths are used verbatim (hardlinks need one filesystem).
+      - /data/torrents:/data/torrents
+      # Injected .torrent files, link trees, and fertilizer-state.json land here.
+      - /data/fertilizer:/data/fertilizer
+    # To reach qBittorrent/Prowlarr by container name, attach to their network:
+    # networks:
+    #   - media
+# networks:
+#   media:
+#     external: true

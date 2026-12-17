@@ -1,25 +1,57 @@
 # Fertilizer-ng
 
-Cross-seeding tool for RED (redacted.sh) ↔ OPS (orpheus.network) torrent trackers.
-
-## Overview
-
-Fertilizer-ng is a lightweight, self-hosted alternative to cross-seed that automatically finds and injects matching torrents between RED and OPS trackers. It's designed to run as a Docker container on a NAS.
+Cross-seeding for RED (redacted.sh) ↔ OPS (orpheus.network): fertilizer-ng watches
+your qBittorrent downloads, searches Prowlarr for the same release on the other
+tracker, and injects the matched torrent — hardlinking or symlinking the data so
+both seeds run off a single copy.
 
 ## Features
 
-- **Dual-tracker support**: Works with both RED and OPS
-- **qBittorrent integration**: Automatically injects matched torrents
-- **Docker-ready**: Lightweight container for NAS deployment
-- **Configurable**: Environment-based configuration
+- **RED ↔ OPS matching** via Prowlarr, with `strict` / `flexible` / `partial`
+  match modes and a fuzzy size tolerance
+- **qBittorrent integration**: monitors your source categories, injects matched
+  torrents automatically, and mirrors the data with hardlinks or symlinks
+- **Web UI**: live stats, recent matches, and logs at `http://<host>:8181`
+- **Dry-run mode**: report what would be cross-seeded without touching anything
+- **Multi-arch Docker image**: `linux/amd64` and `linux/arm64` on GHCR
 
-## Installation
+## Quick start
 
-### From Docker (recommended)
+### Docker Compose (recommended)
+
+Keep `docker-compose.yml` next to a `.env` file with your settings (see
+[Configuration](#configuration)), then:
+
+```bash
+docker compose up -d
+```
+
+Example `.env`:
+
+```bash
+PROWLARR_URL=http://prowlarr:8686
+PROWLARR_API_KEY=your-p...-key
+QBITTORRENT_URL=http://qbittorrent:8080
+INJECTION_LINK_DIRECTORY=/data/fertilizer/torrent-files
+LINK_TYPE=hardlink
+```
+
+### Plain Docker
 
 ```bash
 docker pull ghcr.io/wcktklwn/fertilizer-ng:latest
+docker run -d \
+  --name fertilizer-ng \
+  --env-file .env \
+  -p 8181:8181 \
+  -v /data/torrents:/data/torrents \
+  -v /data/fertilizer:/data/fertilizer \
+  ghcr.io/wcktklwn/fertilizer-ng:latest
 ```
+
+Images are published to `ghcr.io/wcktklwn/fertilizer-ng` as `latest` and
+`sha-<short>` for every build on `main` (semver tags on releases), built for
+**linux/amd64** and **linux/arm64**.
 
 ### From source
 
@@ -31,29 +63,44 @@ pip install -e ".[dev]"
 
 ## Configuration
 
-Set environment variables:
+Everything is configured through environment variables (a `.env` file in the
+working directory works too), so secrets never need to be baked into the image.
 
-- `RED_KEY`: Your RED tracker passkey
-- `OPS_KEY`: Your OPS tracker passkey
-- `QBITTORRENT_URL`: qBittorrent WebUI URL (e.g., http://qbittorrent:8080)
-- `INJECT_TORRENTS`: Enable/disable torrent injection (true/false)
-- `INJECTION_LINK_DIRECTORY`: Directory for injected torrents
-- `LINK_TYPE`: Link type for cross-seeding
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PROWLARR_URL` | `http://prowlarr:8686` | Prowlarr base URL |
+| `PROWLARR_API_KEY` | — | Prowlarr API key (**required**) |
+| `RED_INDEX_ID` | `4` | Prowlarr indexer id for RED |
+| `OPS_INDEX_ID` | `20` | Prowlarr indexer id for OPS |
+| `QBITTORRENT_URL` | `http://qbittorrent:8080` | qBittorrent WebUI URL |
+| `QBITTORRENT_USERNAME` | — | qBittorrent username (optional when WebUI auth is off) |
+| `QBITTORRENT_PASSWORD` | — | qBittorrent password |
+| `SOURCE_CATEGORIES` | `redacted.sh,orpheus.network` | qBittorrent categories to monitor |
+| `INJECT_TORRENTS` | `true` | Inject matched torrents into qBittorrent |
+| `LINK_TYPE` | `hardlink` | `hardlink`, `symlink`, or `none` |
+| `INJECTION_LINK_DIRECTORY` | `/data/fertilizer/torrent-files` | Where injected `.torrent` files, link trees, and `fertilizer-state.json` are written |
+| `MATCH_MODE` | `flexible` | `strict`, `flexible`, or `partial` |
+| `FUZZY_SIZE_THRESHOLD` | `0.05` | Fuzzy size tolerance as a fraction (0.05 = 5%) |
+| `POLL_INTERVAL` | `300` | Seconds between qBittorrent polling cycles |
+| `DRY_RUN` | `false` | Log matches without injecting or linking |
+| `MAX_TORREENTS_PER_CYCLE` | `0` | Cap torrents processed per cycle (0 = unlimited) |
+| `WEB_ENABLED` | `true` | Enable the web UI |
+| `WEB_HOST` | `0.0.0.0` | Web UI bind address |
+| `WEB_PORT` | `8181` | Web UI port |
 
-## Usage
+> **Note on paths:** qBittorrent save paths are used verbatim, so the container
+> must see your data at the exact paths qBittorrent reports — mount the NAS data
+> directory 1:1 (e.g. `/data/torrents:/data/torrents`). Hardlinks require source
+> and destination on the same filesystem; use `LINK_TYPE=symlink` across
+> filesystems.
+
+## CLI
 
 ```bash
-# CLI usage
-fertilizer --help
-
-# Docker usage
-docker run -d \
-  --name fertilizer-ng \
-  -e RED_KEY=your_red_key \
-  -e OPS_KEY=your_ops_key \
-  -e QBITTORRENT_URL=http://qbittorrent:8080 \
-  -v /path/to/torrents:/data/torrents \
-  ghcr.io/wcktklwn/fertilizer-ng:latest
+fertilizer run      # daemon: poll forever (container default)
+fertilizer once     # single polling cycle
+fertilizer check    # connectivity check (qBittorrent + Prowlarr)
+fertilizer --version
 ```
 
 ## Development
@@ -65,11 +112,11 @@ pip install -e ".[dev]"
 # Run tests
 pytest
 
-# Format code
-black src/ tests/
-ruff check src/ tests/ --fix
+# Lint / format
+ruff check src tests
+black --check src tests
 ```
 
 ## License
 
-MIT License - see LICENSE file for details
+MIT License
