@@ -39,25 +39,31 @@ class FakeSession:
         return self.responses.pop(0)
 
 
-def test_download_torrent_sends_link_and_file():
-    # Prowlarr's /indexer/{id}/download requires BOTH params; link must be the
-    # release's downloadUrl (the guid is just the info-page URL).
+PROXY_URL = (
+    "http://prowlarr:9696/api/v1/indexer/20/download" "?apikey=***&link=ENCRYPTED_LINK&file=Album"
+)
+
+
+def test_download_torrent_gets_proxy_url_as_is():
+    # The search API's downloadUrl is Prowlarr's proxy link (apikey + encrypted
+    # link + file) — fetch it as-is. Never re-wrap it as a `link` param: that
+    # double-encodes it and fails Base-64 decoding inside Prowlarr.
     client = ProwlarrClient("http://prowlarr:9696", api_key="***")
     client.session = FakeSession([FakeResponse(200, content=b"torrentbytes")])
-    data = client.download_torrent(20, DOWNLOAD_URL, "Album.torrent")
+    data = client.download_torrent(PROXY_URL)
     assert data == b"torrentbytes"
     url, params = client.session.calls[0]
-    assert url == "http://prowlarr:9696/api/v1/indexer/20/download"
-    assert params == {"link": DOWNLOAD_URL, "file": "Album.torrent"}
+    assert url == PROXY_URL
+    assert not params
 
 
 def test_download_torrent_error_includes_prowlarr_message():
     client = ProwlarrClient("http://prowlarr:9696")
     client.session = FakeSession(
-        [FakeResponse(400, json_data={"message": "Invalid Prowlarr link"})]
+        [FakeResponse(400, json_data={"message": "Failed to normalize provided link"})]
     )
-    with pytest.raises(ProwlarrError, match="Invalid Prowlarr link"):
-        client.download_torrent(20, INFO_URL, "a.torrent")
+    with pytest.raises(ProwlarrError, match="Failed to normalize"):
+        client.download_torrent(PROXY_URL)
 
 
 def test_search_400_is_indexer_error_with_message():

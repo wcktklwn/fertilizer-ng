@@ -121,26 +121,25 @@ class ProwlarrClient:
             raise ProwlarrError(f"{status}: {message}") from e
         return resp.json()
 
-    def download_torrent(self, indexer_id: int, link: str, file: str) -> bytes:
-        """Download the .torrent file for a search result.
+    def download_torrent(self, url: str) -> bytes:
+        """Download the .torrent via a search result's proxy downloadUrl.
 
-        Prowlarr requires BOTH ``link`` and ``file`` on this endpoint (a
-        missing ``file`` fails with "Invalid Prowlarr link"), and ``link``
-        must be the release's ``downloadUrl`` — Prowlarr proxies the request
-        and injects the indexer's credentials itself, so no passkey handling
-        happens here.
+        Prowlarr's search API returns ``downloadUrl`` as a fully-formed proxy
+        link (``/api/v1/indexer/{id}/download?apikey=***&link=<encrypted>&file=<title>``)
+        — the ``link`` part is encrypted by Prowlarr and cannot be forged or
+        re-assembled, so GET the URL as-is. Never pass it back as the ``link``
+        parameter of the download endpoint: that double-wraps it and fails
+        with a Base-64 decode error.
 
         Args:
-            indexer_id: the Prowlarr indexer ID (e.g. 4 for RED, 20 for OPS)
-            link: the release's downloadUrl from the search result
-            file: filename to report for the download (e.g. "Album.torrent")
+            url: the release's downloadUrl from the search result
 
         Returns:
             raw .torrent file bytes
         """
-        url = f"{self.base_url}/api/v1/indexer/{indexer_id}/download"
-        log.debug("downloading torrent: indexer=%d link=%s file=%s", indexer_id, link, file)
-        resp = self.session.get(url, params={"link": link, "file": file}, timeout=30)
+        # The URL embeds the API key — never log it.
+        log.debug("downloading torrent via Prowlarr proxy link")
+        resp = self.session.get(url, timeout=30)
         if resp.status_code >= 400:
             raise ProwlarrError(f"{resp.status_code}: {_error_message(resp)}")
         return resp.content

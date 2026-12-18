@@ -10,7 +10,7 @@ Flow per new torrent:
 2. Determine source tracker (RED or OPS) from the torrent's category.
 3. Search Prowlarr on the *destination* indexer for the release name.
 4. Match the best cross-tracker release (size + fuzzy title).
-5. Download the .torrent from Prowlarr, write it to the injection dir.
+5. Download the .torrent from Prowlarr (kept in memory — never staged on disk).
 6. Create the link tree (symlink/hardlink/none) at the destination save path.
 7. Add the torrent to the client with the destination category/label + save path.
 8. Recheck so the client validates the linked data.
@@ -207,21 +207,13 @@ class FertilizerDaemon:
 
             # 3. Download the .torrent from Prowlarr. The bytes stay in memory —
             #    nothing is staged on disk; they go straight to qBittorrent.
-            #    Prowlarr proxies the release's downloadUrl and injects the
-            #    indexer credentials itself (guid is just the info-page URL).
-            dest_index = self._destination_indexer_id(tracker)
+            #    The search result's downloadUrl is Prowlarr's proxy link
+            #    (apikey + encrypted link + file) — GET it as-is; it cannot be
+            #    re-assembled from parts.
             download_url = rel.get("downloadUrl")
             if not download_url:
                 raise ProwlarrError(f"search result has no downloadUrl (guid={rel.get('guid')!r})")
-            safe_name = (
-                "".join(c for c in (matched_title or name) if c.isalnum() or c in " -_.")
-                .strip()[:200]
-                .strip()
-                or "torrent"
-            )
-            torrent_bytes = self.prowlarr.download_torrent(
-                dest_index, download_url, f"{safe_name}.torrent"
-            )
+            torrent_bytes = self.prowlarr.download_torrent(download_url)
 
             # 4. Link the data (symlink/hardlink/none).
             dest_save_path = self._destination_save_path(save_path, dest_category, name)

@@ -8,15 +8,15 @@ services:
     env_file: .env
     environment:
       # Keep the processed-torrent state on the persisted mount below.
-      STATE_FILE: /data/fertilizer/fertilizer-state.json
+      STATE_FILE: /config/fertilizer-state.json
     ports:
       - "9713:9713" # web UI
     volumes:
       # Torrent data must be mounted with the SAME paths qBittorrent reports,
       # because save paths are used verbatim (hardlinks need one filesystem).
-      - /data/torrents:/data/torrents
+      - /mnt/user/data/torrents:/data
       # Persistent home for fertilizer-state.json (nothing else is written).
-      - /data/fertilizer:/data/fertilizer
+      - /mnt/user/appdata/fertilizer-ng:/config
     # To reach qBittorrent/Prowlarr by container name, attach to their network:
     # networks:
     #   - media

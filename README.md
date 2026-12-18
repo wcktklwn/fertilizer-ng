@@ -45,10 +45,10 @@ docker pull ghcr.io/wcktklwn/fertilizer-ng:latest
 docker run -d \
   --name fertilizer-ng \
   --env-file .env \
-  -e STATE_FILE=/data/fertilizer/fertilizer-state.json \
+  -e STATE_FILE=/config/fertilizer-state.json \
   -p 9713:9713 \
-  -v /data/torrents:/data/torrents \
-  -v /data/fertilizer:/data/fertilizer \
+  -v /data/torrents:/data \
+  -v /data/appdata/fertilizer-ng:/config \
   ghcr.io/wcktklwn/fertilizer-ng:latest
 ```
 
@@ -73,7 +73,7 @@ Two things to watch:
   qBittorrent/Prowlarr so their container names resolve — or point
   `QBITTORRENT_URL`/`PROWLARR_URL` at IP-based addresses.
 - The torrent share must be mounted at the same path qBittorrent reports; the
-  template assumes `/mnt/user/data/torrents` → `/data/torrents`.
+  template assumes `/mnt/user/data/torrents` → `/data`.
 
 ### From source
 
@@ -104,7 +104,7 @@ working directory works too), so secrets never need to be baked into the image.
 | `SOURCE_CATEGORIES` | `redacted.sh,orpheus.network` | qBittorrent categories / ruTorrent labels to monitor |
 | `INJECT_TORRENTS` | `true` | Inject matched torrents into the download client |
 | `LINK_TYPE` | `hardlink` | `hardlink`, `symlink`, or `none` |
-| `STATE_FILE` | `fertilizer-state.json` | Where processed-infohash state is stored; point at a persisted mount in containers |
+| `STATE_FILE` | `fertilizer-state.json` (image default: `/config/fertilizer-state.json`) | Where processed-infohash state is stored; point at a persisted mount in containers |
 | `MATCH_MODE` | `flexible` | `strict`, `flexible`, or `partial` |
 | `FUZZY_SIZE_THRESHOLD` | `0.05` | Fuzzy size tolerance as a fraction (0.05 = 5%) |
 | `POLL_INTERVAL` | `300` | Seconds between qBittorrent polling cycles |
@@ -116,7 +116,7 @@ working directory works too), so secrets never need to be baked into the image.
 
 > **Note on paths:** qBittorrent save paths are used verbatim, so the container
 > must see your data at the exact paths qBittorrent reports — mount the NAS data
-> directory 1:1 (e.g. `/data/torrents:/data/torrents`). Hardlinks require source
+> directory 1:1 (e.g. `/data/torrents:/data`). Hardlinks require source
 > and destination on the same filesystem; use `LINK_TYPE=symlink` across
 > filesystems.
 
