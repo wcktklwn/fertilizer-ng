@@ -56,6 +56,11 @@ class QbitClient:
             return []
         return self._client.torrents_info(category=resolved)
 
+    def infohashes(self) -> set[str]:
+        """All infohashes currently in the client (lowercase)."""
+        self._ensure_auth()
+        return {t.hash.lower() for t in self._client.torrents_info()}
+
     def category_names(self) -> list[str]:
         """Return the live category names currently configured in qBittorrent."""
         self._ensure_auth()

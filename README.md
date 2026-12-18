@@ -113,12 +113,20 @@ working directory works too), so secrets never need to be baked into the image.
 | `WEB_ENABLED` | `true` | Enable the web UI |
 | `WEB_HOST` | `0.0.0.0` | Web UI bind address |
 | `WEB_PORT` | `9713` | Web UI port |
+| `PUID` | `99` | User ID the process runs as (Unraid: `nobody`) |
+| `PGID` | `100` | Group ID (Unraid: `users`) |
+| `UMASK` | `002` | Umask for files/dirs the container creates |
 
 > **Note on paths:** qBittorrent save paths are used verbatim, so the container
 > must see your data at the exact paths qBittorrent reports — mount the NAS data
 > directory 1:1 (e.g. `/data/torrents:/data`). Hardlinks require source
 > and destination on the same filesystem; use `LINK_TYPE=symlink` across
 > filesystems.
+
+> **Container identity:** the image's entrypoint drops privileges to
+> `PUID:PGID` (defaults 99:100, umask 002 — the Unraid convention) and chowns
+> `/config` to match. `docker run -u <uid>:<gid>` works too; PUID/PGID are
+> then reported but not enforced.
 
 ## rTorrent / ruTorrent
 

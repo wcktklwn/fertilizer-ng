@@ -6,7 +6,7 @@ XML-RPC (the ``/RPC2`` endpoint). This module mirrors cross-seed's RTorrent
 client:
 
 - Listing: ``download_list`` plus batched ``system.multicall`` of
-  ``d.name``/``d.size_bytes``/``d.directory``/``d.is_multi_file``/
+  ``d.name``/``d.size_bytes``/``d.directory``/``d.is_multi_file``/``d.completed_bytes``/
   ``d.custom1`` — ruTorrent labels live in ``d.custom1``.
 - Injection: ``load.raw`` (or ``load.raw_start``) with ``d.directory_base.set=``
   and ``d.custom1.set=`` commands, then — because proxies such as ruTorrent's
@@ -393,6 +393,13 @@ class RtorrentClient:
         self._call("d.pause", upper)
         self._call("d.check_hash", upper)
 
+    def infohashes(self) -> set[str]:
+        """All infohashes currently in the client (lowercase)."""
+        try:
+            return {str(h).lower() for h in (self._call("download_list") or [])}
+        except RtorrentError:
+            return set()
+
     # --- internals ---
 
     def _all_torrents(self) -> list[dict[str, Any]]:
@@ -408,11 +415,12 @@ class RtorrentClient:
                     ("d.directory", [h.upper()]),
                     ("d.is_multi_file", [h.upper()]),
                     ("d.custom1", [h.upper()]),
+                    ("d.completed_bytes", [h.upper()]),
                 ]
             results = self._multicall(calls)
             for i, h in enumerate(batch):
-                base = i * 5
-                if base + 5 > len(results):
+                base = i * 6
+                if base + 6 > len(results):
                     log.warning(
                         "rTorrent multicall returned %d rows for %d hashes",
                         len(results),
@@ -423,6 +431,8 @@ class RtorrentClient:
                 directory = results[base + 2][0] or ""
                 is_multi = str(results[base + 3][0]) in ("1", "true", "True")
                 label_raw = results[base + 4][0] or ""
+                size = int(results[base + 1][0] or 0)
+                completed = int(results[base + 5][0] or 0)
                 labels = [part.strip() for part in unquote(label_raw).split(",") if part.strip()]
                 # cross-seed mapping: multi-file torrents keep their root
                 # folder inside d.directory; the save path is its parent.
@@ -431,10 +441,13 @@ class RtorrentClient:
                     {
                         "hash": h.lower(),
                         "name": name,
-                        "size": int(results[base + 1][0] or 0),
+                        "size": size,
                         "save_path": save_path,
                         "category": ",".join(labels),
                         "labels": labels,
+                        # None when size is unknown — the daemon then treats the
+                        # torrent as complete rather than skipping everything.
+                        "progress": (completed / size) if size > 0 else None,
                     }
                 )
         return torrents

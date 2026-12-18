@@ -76,6 +76,9 @@ class FertilizerDaemon:
             api_key=config.prowlarr_api_key,
         )
         self.state = ProcessedState.load(state_path or Path("state.json"))
+        # Infohashes present in the client, refreshed each cycle (run_once) so
+        # matched releases that are already seeding can be skipped.
+        self._client_hashes: set[str] = set()
         # Share the daemon's counters with the web UI's status object.
         self._stats = STATUS.stats
 
@@ -128,6 +131,15 @@ class FertilizerDaemon:
 
         if self.state.is_processed(infohash):
             log.debug("already processed: %s", name)
+            return
+
+        # Only cross-seed torrents that are already complete: linking partial
+        # data would make the injected torrent download the missing pieces
+        # (ratio burn). A missing progress field (client didn't report one)
+        # is treated as complete.
+        progress = torrent.get("progress")
+        if progress is not None and float(progress) < 1.0:
+            log.info("skipping %s (not complete yet: %.1f%%)", name, float(progress) * 100)
             return
 
         log.info("processing %s (tracker=%s size=%d)", name, tracker, size)
@@ -187,6 +199,28 @@ class FertilizerDaemon:
                 result.score,
                 result.reason,
             )
+
+            # Already seeding this release? Its infohash is already in the
+            # client, so fetching the .torrent and injecting again would be a
+            # duplicate — and a pointless tracker grab. This also makes
+            # processing idempotent after a state-file loss.
+            release_hash = (rel.get("infoHash") or "").lower()
+            if release_hash and release_hash in self._client_hashes:
+                log.info("release for %s already in client (seeding); skipping", name)
+                STATUS.add_event(
+                    name,
+                    tracker,
+                    category,
+                    "already_present",
+                    matched_title=matched_title,
+                    dest_tracker=dest_tracker,
+                    dest_category=dest_category,
+                    score=result.score,
+                    detail=result.reason,
+                )
+                self.state.mark(infohash)
+                self.state.save(self._state_path())
+                return
 
             # Dry-run: report the match but don't download, link, or inject.
             if self.config.dry_run:
@@ -307,6 +341,13 @@ class FertilizerDaemon:
         processed_this_cycle = 0
         limit = self.config.max_torrents_per_cycle
         indexer_unavailable = False
+        # Snapshot the client's infohashes once per cycle so matched releases
+        # that are already present can be skipped without re-grabbing them.
+        try:
+            self._client_hashes = self.client.infohashes()
+        except Exception as e:
+            log.warning("could not list client torrents for dedupe: %s", e)
+            self._client_hashes = set()
         for category in self.config.source_category_list:
             if indexer_unavailable:
                 break

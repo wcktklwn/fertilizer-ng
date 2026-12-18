@@ -20,13 +20,17 @@ def _torrent_bytes(root: str = "Different Root (2024)", multi: bool = True) -> b
 
 
 class FakeClient:
-    def __init__(self, torrents_by_cat):
+    def __init__(self, torrents_by_cat, hashes=None):
         self._torrents = torrents_by_cat
         self.added = []
+        self._hashes = {h.lower() for h in (hashes or [])}
 
     @property
     def version(self) -> str:
         return "fake"
+
+    def infohashes(self) -> set[str]:
+        return set(self._hashes)
 
     def torrents_by_category(self, category):
         return list(self._torrents.get(category, []))
@@ -69,6 +73,7 @@ def _torrent(
         "category": category,
         "size": 1000,
         "save_path": save_path or f"/data/torrents/music/Artist {infohash[:4]} - Album",
+        "progress": 1.0,
     }
 
 
@@ -214,3 +219,46 @@ def test_link_uses_only_the_torrents_own_content(monkeypatch, tmp_path):
     assert not (tmp_path / "orpheus.network" / "Some Other Album (2020)").exists()
     # Injected with the per-tracker folder as save path.
     assert client.added[0][2] == str(tmp_path / "orpheus.network")
+
+
+def test_skips_release_already_in_client(monkeypatch, tmp_path):
+    # The matched release's infohash is already seeding in the client: don't
+    # fetch its .torrent, don't inject — but still mark the source processed.
+    release = {
+        "guid": "https://orpheus.network/torrents.php?id=1&torrentid=2",
+        "downloadUrl": "http://prowlarr:9696/api/v1/indexer/20/download?apikey=k",
+        "title": "Artist aaaa - Album (2024) [FLAC Lossless / WEB]",
+        "size": 1000,
+        "infoHash": "b" * 40,
+    }
+    client = FakeClient({}, hashes={"b" * 40})
+    prowlarr = FakeProwlarr(results=[release])
+    daemon = _daemon(monkeypatch, tmp_path, client, prowlarr)
+    daemon._client_hashes = client.infohashes()  # run_once normally refreshes this
+    daemon.process_torrent(_torrent("a" * 40))
+    assert prowlarr.searches == ["Artist aaaa - Album"]  # searched...
+    assert prowlarr.downloads == []  # ...but never grabbed the .torrent
+    assert client.added == []  # and never injected
+    assert "a" * 40 in daemon.state.hashes  # marked done
+
+
+def test_skips_incomplete_torrent(monkeypatch, tmp_path):
+    # Not complete yet: don't search, don't mark — retry on a later cycle.
+    prowlarr = FakeProwlarr(results=[])
+    daemon = _daemon(monkeypatch, tmp_path, FakeClient({}), prowlarr)
+    torrent = _torrent("a" * 40)
+    torrent["progress"] = 0.5
+    daemon.process_torrent(torrent)
+    assert prowlarr.searches == []
+    assert "a" * 40 not in daemon.state.hashes
+
+
+def test_torrent_without_progress_field_is_processed(monkeypatch, tmp_path):
+    # Clients that don't report progress: treat as complete (don't skip).
+    prowlarr = FakeProwlarr(results=[])
+    daemon = _daemon(monkeypatch, tmp_path, FakeClient({}), prowlarr)
+    torrent = _torrent("a" * 40)
+    del torrent["progress"]
+    daemon.process_torrent(torrent)
+    assert prowlarr.searches == ["Artist aaaa - Album"]
+    assert "a" * 40 in daemon.state.hashes  # the no-match path marks it

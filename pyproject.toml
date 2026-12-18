@@ -41,6 +41,7 @@ dev = [
 
 [project.scripts]
 fertilizer = "fertilizer.cli:main"
+fertilizer-entrypoint = "fertilizer.entrypoint:main"
 
 [project.urls]
 Homepage = "https://github.com/wcktklwn/fertilizer-ng"

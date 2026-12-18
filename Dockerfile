@@ -13,17 +13,17 @@ COPY pyproject.toml README.md ./
 COPY src/ src/
 RUN pip install --no-cache-dir .
 
-# Run as an unprivileged user by default. Override with `docker run -u <uid>:<gid>`
-# if you need a specific UID/GID for the NAS volume mounts.
-RUN useradd --system --create-home --shell /usr/sbin/nologin fertilizer || true
+# Container identity comes from PUID/PGID/UMASK at runtime (defaults below:
+# Unraid's nobody:users with group-writable permissions, so linked data and
+# new directories keep the ownership/permissions the array expects). The
+# entrypoint drops privileges to PUID:PGID when started as root; starting with
+# `docker run -u <uid>:<gid>` also works (PUID/PGID are then not enforced).
+RUN mkdir -p /config && chown 99:100 /config
+ENV PUID=99 \
+    PGID=100 \
+    UMASK=002 \
+    STATE_FILE=/config/fertilizer-state.json
 
-# Unraid-style config location: state lives under /config (mount appdata there).
-# Pre-create it so the unprivileged user can write without a mount too.
-RUN mkdir -p /config && chown fertilizer:fertilizer /config
-ENV STATE_FILE=/config/fertilizer-state.json
-
-USER fertilizer
-
-# Default command runs the daemon. Override for one-shot: `docker run ... fertilizer once`
-ENTRYPOINT ["fertilizer"]
+# Default command runs the daemon. Override for one-shot: `docker run ... <image> once`
+ENTRYPOINT ["fertilizer-entrypoint"]
 CMD ["run"]

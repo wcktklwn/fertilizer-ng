@@ -71,9 +71,11 @@ class FakeTransport:
         return self.direct.get(method)
 
 
-def _row(name, size, directory, is_multi, label):
+def _row(name, size, directory, is_multi, label, completed=None):
     # rTorrent's system.multicall wraps each return value in a one-element list.
-    return [[name], [str(size)], [directory], [is_multi], [label]]
+    if completed is None:
+        completed = size  # fully seeded by default
+    return [[name], [str(size)], [directory], [is_multi], [label], [str(completed)]]
 
 
 def test_torrents_by_category_filters_by_label():
@@ -94,6 +96,7 @@ def test_torrents_by_category_filters_by_label():
     # Multi-file torrents keep their root folder inside d.directory.
     assert row["save_path"] == "/data/torrents/music"
     assert row["category"] == "redacted.sh"
+    assert row["progress"] == 1.0  # completed == size
 
     # Single-file: save_path is d.directory itself; matching is case-insensitive.
     result = client.torrents_by_category("ORPHEUS.NETWORK")
@@ -107,6 +110,24 @@ def test_torrents_by_category_unknown_label():
     transport.multicall_results = _row("X", 1, "/data/x", "0", "some.label")
     client = RtorrentClient("scgi://rtorrent:5000", transport=transport)
     assert client.torrents_by_category("missing.label") == []
+
+
+def test_torrents_by_category_reports_partial_progress():
+    transport = FakeTransport()
+    transport.download_list = ["A" * 40]
+    transport.multicall_results = _row(
+        "RED.Album", 200, "/data/torrents/music/RED.Album", "1", "redacted.sh", completed=50
+    )
+    client = RtorrentClient("scgi://rtorrent:5000", transport=transport)
+    row = client.torrents_by_category("redacted.sh")[0]
+    assert row["progress"] == 0.25
+
+
+def test_infohashes_lowercased():
+    transport = FakeTransport()
+    transport.download_list = ["A" * 40, "B" * 40]
+    client = RtorrentClient("scgi://rtorrent:5000", transport=transport)
+    assert client.infohashes() == {"a" * 40, "b" * 40}
 
 
 def test_add_torrent_default_recheck_flow():
