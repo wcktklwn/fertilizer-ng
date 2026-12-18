@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>fertilizer-ng</Name>
+  <Repository>ghcr.io/wcktklwn/fertilizer-ng:latest</Repository>
+  <Registry>https://github.com/wcktklwn/fertilizer-ng/pkgs/container/fertilizer-ng</Registry>
+  <Project>https://github.com/wcktklwn/fertilizer-ng</Project>
+  <Support>https://github.com/wcktklwn/fertilizer-ng/issues</Support>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Beta>false</Beta>
+  <Category>Downloaders:</Category>
+  <WebUI>http://[IP]:[PORT:8181]</WebUI>
+  <Overview>Cross-seeds your RED (redacted.sh) and OPS (orpheus.network) torrents: fertilizer-ng watches qBittorrent (or rTorrent/ruTorrent) for new RED/OPS downloads, searches Prowlarr for the same release on the other tracker, and injects it with hardlinked or symlinked data — no duplication. A web UI shows live stats, recent matches, and logs.
+
+# Before you start
+- Set **Network Type** to the custom Docker network you share with qBittorrent and Prowlarr so their container names resolve — or point QBITTORRENT_URL / PROWLARR_URL at reachable addresses (e.g. http://192.168.x.x:8080).
+- The torrent share must be mounted at the SAME path qBittorrent reports (save paths are used verbatim). Hardlinks require one filesystem — use LINK_TYPE=symlink across devices.
+- PROWLARR_API_KEY, RED_INDEX_ID and OPS_INDEX_ID are required; indexer ids vary per Prowlarr installation.
+
+Web UI: http://[IP]:[PORT:8181]</Overview>
+  <Description>Cross-seeding tool for RED and OPS trackers via Prowlarr + qBittorrent/rTorrent. Watches your download client, finds the same release on the other tracker through Prowlarr, and injects it with linked data. See the Overview for setup notes.</Description>
+  <ExtraParams/>
+  <Changes/>
+  <Config Name="Web UI Port" Target="8181" Default="8181" Mode="tcp" Description="Port for the fertilizer-ng web UI (stats, matches, logs)." Type="Port" Display="always" Required="true" Mask="false">8181</Config>
+  <Config Name="Torrent Data" Target="/data/torrents" Default="/mnt/user/data/torrents" Mode="rw" Description="Your torrent data share. It must be mounted at the SAME path qBittorrent reports (save paths are used verbatim); hardlinks require source and destination on one filesystem — use LINK_TYPE=symlink across devices." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/data/torrents</Config>
+  <Config Name="Appdata" Target="/data/fertilizer" Default="/mnt/user/appdata/fertilizer-ng" Mode="rw" Description="Persistent state (fertilizer-state.json: already-processed torrents)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/fertilizer-ng</Config>
+  <Config Name="Prowlarr URL" Target="PROWLARR_URL" Default="http://prowlarr:9696" Mode="" Description="Prowlarr base URL. Use the container name when you share a Docker network with Prowlarr, otherwise an IP." Type="Variable" Display="always" Required="true" Mask="false">http://prowlarr:9696</Config>
+  <Config Name="Prowlarr API Key" Target="PROWLARR_API_KEY" Default="" Mode="" Description="Required. Prowlarr API key (Settings &gt; General)." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="RED Indexer ID" Target="RED_INDEX_ID" Default="" Mode="" Description="Required. Prowlarr indexer id for RED — varies per installation (visible in the indexer's settings URL)." Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="OPS Indexer ID" Target="OPS_INDEX_ID" Default="" Mode="" Description="Required. Prowlarr indexer id for Orpheus — varies per installation." Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="Client Type" Target="CLIENT_TYPE" Default="qbittorrent|rtorrent" Mode="" Description="Download client to monitor and inject into." Type="Variable" Display="always" Required="true" Mask="false">qbittorrent</Config>
+  <Config Name="qBittorrent URL" Target="QBITTORRENT_URL" Default="http://qbittorrent:8080" Mode="" Description="qBittorrent WebUI URL (used when Client Type is qbittorrent)." Type="Variable" Display="always" Required="false" Mask="false">http://qbittorrent:8080</Config>
+  <Config Name="qBittorrent Username" Target="QBITTORRENT_USERNAME" Default="" Mode="" Description="Optional; leave empty when the qBittorrent WebUI login is disabled." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="qBittorrent Password" Target="QBITTORRENT_PASSWORD" Default="" Mode="" Description="Optional; leave empty when the qBittorrent WebUI login is disabled." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Source Categories" Target="SOURCE_CATEGORIES" Default="redacted.sh,orpheus.network" Mode="" Description="Comma-separated qBittorrent categories (or ruTorrent labels) to monitor for new torrents." Type="Variable" Display="always" Required="false" Mask="false">redacted.sh,orpheus.network</Config>
+  <Config Name="Link Type" Target="LINK_TYPE" Default="hardlink|symlink|none" Mode="" Description="How matched data is mirrored into the destination save path. hardlink needs one filesystem." Type="Variable" Display="always" Required="false" Mask="false">hardlink</Config>
+  <Config Name="Inject Torrents" Target="INJECT_TORRENTS" Default="true|false" Mode="" Description="Inject matched torrents into the download client." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="State File" Target="STATE_FILE" Default="/data/fertilizer/fertilizer-state.json" Mode="" Description="Where processed-torrent state is kept — keep it on the Appdata mount so it survives container recreation." Type="Variable" Display="always" Required="false" Mask="false">/data/fertilizer/fertilizer-state.json</Config>
+  <Config Name="rTorrent URL" Target="RTORRENT_URL" Default="" Mode="" Description="Required when Client Type is rtorrent: http(s)://host/RPC2 (ruTorrent XML-RPC), scgi://host:port, or scgi:///path/to/socket." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="rTorrent Username" Target="RTORRENT_USERNAME" Default="" Mode="" Description="Basic-auth user for the HTTP RPC endpoint, if required." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="rTorrent Password" Target="RTORRENT_PASSWORD" Default="" Mode="" Description="Basic-auth password for the HTTP RPC endpoint, if required." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Match Mode" Target="MATCH_MODE" Default="strict|flexible|partial" Mode="" Description="Match strictness: strict (exact size), flexible (fuzzy size + title), partial (size only)." Type="Variable" Display="advanced" Required="false" Mask="false">flexible</Config>
+  <Config Name="Fuzzy Size Threshold" Target="FUZZY_SIZE_THRESHOLD" Default="0.05" Mode="" Description="Fuzzy size tolerance as a fraction (0.05 = 5%)." Type="Variable" Display="advanced" Required="false" Mask="false">0.05</Config>
+  <Config Name="Poll Interval" Target="POLL_INTERVAL" Default="300" Mode="" Description="Seconds between polling cycles." Type="Variable" Display="advanced" Required="false" Mask="false">300</Config>
+  <Config Name="Dry Run" Target="DRY_RUN" Default="false|true" Mode="" Description="Log matches without injecting or linking." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Max Torrents Per Cycle" Target="MAX_TORREENTS_PER_CYCLE" Default="0" Mode="" Description="Cap torrents processed per cycle (0 = unlimited). Useful for testing." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+  <Config Name="Web Enabled" Target="WEB_ENABLED" Default="true|false" Mode="" Description="Enable the web UI." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+  <Config Name="Web Host" Target="WEB_HOST" Default="0.0.0.0" Mode="" Description="Web UI bind address." Type="Variable" Display="advanced" Required="false" Mask="false">0.0.0.0</Config>
+  <Config Name="Web Port" Target="WEB_PORT" Default="8181" Mode="" Description="Web UI port inside the container — keep it equal to the Web UI Port mapping unless you know why." Type="Variable" Display="advanced" Required="false" Mask="false">8181</Config>
+</Container>

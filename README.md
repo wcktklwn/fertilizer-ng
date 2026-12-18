@@ -56,6 +56,25 @@ Images are published to `ghcr.io/wcktklwn/fertilizer-ng` as `latest` and
 `sha-<short>` for every build on `main` (semver tags on releases), built for
 **linux/amd64** and **linux/arm64**.
 
+### Unraid
+
+The repo ships an Unraid template: [`fertilizer-ng.xml`](fertilizer-ng.xml).
+
+1. Download `fertilizer-ng.xml` from this repo (the GitHub UI — there's no
+   public raw URL since the repo is private).
+2. Copy it to the server's user template directory:
+   `/boot/config/plugins/dockerMan/templates-user/`
+   (e.g. via the Unraid web terminal or a tool container with `/boot` access).
+3. **Docker tab → Add Container → Template: fertilizer-ng**, fill in the form.
+
+Two things to watch:
+
+- Set **Network Type** to the custom Docker network you share with
+  qBittorrent/Prowlarr so their container names resolve — or point
+  `QBITTORRENT_URL`/`PROWLARR_URL` at IP-based addresses.
+- The torrent share must be mounted at the same path qBittorrent reports; the
+  template assumes `/mnt/user/data/torrents` → `/data/torrents`.
+
 ### From source
 
 ```bash
