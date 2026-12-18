@@ -25,6 +25,31 @@ class ProwlarrError(Exception):
     pass
 
 
+class ProwlarrIndexerError(ProwlarrError):
+    """The indexer itself is the problem: rate-limited, blocked, or disabled.
+
+    Prowlarr answers a failed indexer search with 400 (carrying its
+    SearchFailedException message) and a disabled/limited indexer with 429.
+    Callers can end the polling cycle early instead of hammering the same
+    endpoint while the tracker rate limit (e.g. OPS balance-based) applies.
+    """
+
+
+def _error_message(resp: requests.Response | None) -> str:
+    """Extract Prowlarr's error message from a response body."""
+    if resp is None:
+        return ""
+    try:
+        body = resp.json()
+    except ValueError:
+        return (resp.text or "")[:200]
+    if isinstance(body, dict):
+        message = body.get("message") or body.get("error")
+        if message:
+            return str(message)
+    return (resp.text or "")[:200]
+
+
 class ProwlarrClient:
     """Prowlarr API client using requests."""
 
@@ -85,21 +110,37 @@ class ProwlarrClient:
         if limit:
             params["limit"] = limit
 
-        resp = self._get("/api/v1/search", params=params)
+        try:
+            resp = self._get("/api/v1/search", params=params)
+        except requests.HTTPError as e:
+            err_resp = e.response
+            status = err_resp.status_code if err_resp is not None else 0
+            message = _error_message(err_resp) if err_resp is not None else str(e)
+            if status in (400, 429, 503):
+                raise ProwlarrIndexerError(f"{status}: {message}") from e
+            raise ProwlarrError(f"{status}: {message}") from e
         return resp.json()
 
-    def download_torrent(self, indexer_id: int, guid: str) -> bytes:
+    def download_torrent(self, indexer_id: int, link: str, file: str) -> bytes:
         """Download the .torrent file for a search result.
 
+        Prowlarr requires BOTH ``link`` and ``file`` on this endpoint (a
+        missing ``file`` fails with "Invalid Prowlarr link"), and ``link``
+        must be the release's ``downloadUrl`` — Prowlarr proxies the request
+        and injects the indexer's credentials itself, so no passkey handling
+        happens here.
+
         Args:
-            indexer_id: the Prowlarr indexer ID (4 for RED, 20 for OPS)
-            guid: the release GUID from a search result
+            indexer_id: the Prowlarr indexer ID (e.g. 4 for RED, 20 for OPS)
+            link: the release's downloadUrl from the search result
+            file: filename to report for the download (e.g. "Album.torrent")
 
         Returns:
             raw .torrent file bytes
         """
         url = f"{self.base_url}/api/v1/indexer/{indexer_id}/download"
-        log.debug("downloading torrent: indexer=%d guid=%s", indexer_id, guid)
-        resp = self.session.get(url, params={"link": guid}, timeout=30)
-        resp.raise_for_status()
+        log.debug("downloading torrent: indexer=%d link=%s file=%s", indexer_id, link, file)
+        resp = self.session.get(url, params={"link": link, "file": file}, timeout=30)
+        if resp.status_code >= 400:
+            raise ProwlarrError(f"{resp.status_code}: {_error_message(resp)}")
         return resp.content

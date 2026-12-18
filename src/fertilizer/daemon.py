@@ -31,7 +31,7 @@ from .clients import create_torrent_client
 from .config import Config
 from .linking import create_links
 from .matching import MatchResult, match_release, search_query
-from .prowlarr import ProwlarrClient, ProwlarrError
+from .prowlarr import ProwlarrClient, ProwlarrError, ProwlarrIndexerError
 from .status import STATUS
 
 log = logging.getLogger(__name__)
@@ -207,8 +207,21 @@ class FertilizerDaemon:
 
             # 3. Download the .torrent from Prowlarr. The bytes stay in memory —
             #    nothing is staged on disk; they go straight to qBittorrent.
+            #    Prowlarr proxies the release's downloadUrl and injects the
+            #    indexer credentials itself (guid is just the info-page URL).
             dest_index = self._destination_indexer_id(tracker)
-            torrent_bytes = self.prowlarr.download_torrent(dest_index, rel["guid"])
+            download_url = rel.get("downloadUrl")
+            if not download_url:
+                raise ProwlarrError(f"search result has no downloadUrl (guid={rel.get('guid')!r})")
+            safe_name = (
+                "".join(c for c in (matched_title or name) if c.isalnum() or c in " -_.")
+                .strip()[:200]
+                .strip()
+                or "torrent"
+            )
+            torrent_bytes = self.prowlarr.download_torrent(
+                dest_index, download_url, f"{safe_name}.torrent"
+            )
 
             # 4. Link the data (symlink/hardlink/none).
             dest_save_path = self._destination_save_path(save_path, dest_category, name)
@@ -250,6 +263,10 @@ class FertilizerDaemon:
             self.state.mark(infohash)
             self.state.save(self._state_path())
 
+        except ProwlarrIndexerError:
+            # Cycle-level condition (indexer rate-limited/blocked): let
+            # run_once decide whether to end the cycle early.
+            raise
         except ProwlarrError as e:
             log.error("Prowlarr error processing %s: %s", name, e)
             self._stats["errors"] += 1
@@ -282,7 +299,10 @@ class FertilizerDaemon:
         """One polling cycle: check all monitored categories."""
         processed_this_cycle = 0
         limit = self.config.max_torrents_per_cycle
+        indexer_unavailable = False
         for category in self.config.source_category_list:
+            if indexer_unavailable:
+                break
             if limit and processed_this_cycle >= limit:
                 break
             try:
@@ -295,7 +315,16 @@ class FertilizerDaemon:
                 if limit and processed_this_cycle >= limit:
                     log.info("reached max_torrents_per_cycle=%d; ending cycle", limit)
                     break
-                self.process_torrent(t)
+                try:
+                    self.process_torrent(t)
+                except ProwlarrIndexerError as e:
+                    log.warning(
+                        "Prowlarr indexer unavailable (rate-limited or blocked): %s"
+                        " — ending cycle early instead of hammering it",
+                        e,
+                    )
+                    indexer_unavailable = True
+                    break
                 processed_this_cycle += 1
 
         STATUS.end_cycle()
