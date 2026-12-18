@@ -36,7 +36,7 @@ def test_config_defaults(monkeypatch):
     assert config.source_category_list == ["redacted.sh", "orpheus.network"]
     assert config.inject_torrents is True
     assert config.web_enabled is True
-    assert config.web_port == 8181
+    assert config.web_port == 9713
 
 
 def test_index_ids_required(monkeypatch):

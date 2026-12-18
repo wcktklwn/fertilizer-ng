@@ -78,7 +78,7 @@ class Config(BaseSettings):
     # --- Web UI ---
     web_enabled: bool = Field(default=True, alias="WEB_ENABLED")
     web_host: str = Field(default="0.0.0.0", alias="WEB_HOST")
-    web_port: int = Field(default=8181, alias="WEB_PORT")
+    web_port: int = Field(default=9713, alias="WEB_PORT")
 
     # Convenience: list of source categories as a list.
     @property

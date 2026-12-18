@@ -12,7 +12,7 @@ both seeds run off a single copy.
 - **qBittorrent or rTorrent/ruTorrent**: monitors your download client's source
   categories/labels, injects matched torrents automatically, and mirrors the
   data with hardlinks or symlinks
-- **Web UI**: live stats, recent matches, and logs at `http://<host>:8181`
+- **Web UI**: live stats, recent matches, and logs at `http://<host>:9713`
 - **Dry-run mode**: report what would be cross-seeded without touching anything
 - **Multi-arch Docker image**: `linux/amd64` and `linux/arm64` on GHCR
 
@@ -46,7 +46,7 @@ docker run -d \
   --name fertilizer-ng \
   --env-file .env \
   -e STATE_FILE=/data/fertilizer/fertilizer-state.json \
-  -p 8181:8181 \
+  -p 9713:9713 \
   -v /data/torrents:/data/torrents \
   -v /data/fertilizer:/data/fertilizer \
   ghcr.io/wcktklwn/fertilizer-ng:latest
@@ -112,7 +112,7 @@ working directory works too), so secrets never need to be baked into the image.
 | `MAX_TORREENTS_PER_CYCLE` | `0` | Cap torrents processed per cycle (0 = unlimited) |
 | `WEB_ENABLED` | `true` | Enable the web UI |
 | `WEB_HOST` | `0.0.0.0` | Web UI bind address |
-| `WEB_PORT` | `8181` | Web UI port |
+| `WEB_PORT` | `9713` | Web UI port |
 
 > **Note on paths:** qBittorrent save paths are used verbatim, so the container
 > must see your data at the exact paths qBittorrent reports — mount the NAS data

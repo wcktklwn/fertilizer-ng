@@ -10,7 +10,7 @@ services:
       # Keep the processed-torrent state on the persisted mount below.
       STATE_FILE: /data/fertilizer/fertilizer-state.json
     ports:
-      - "8181:8181" # web UI
+      - "9713:9713" # web UI
     volumes:
       # Torrent data must be mounted with the SAME paths qBittorrent reports,
       # because save paths are used verbatim (hardlinks need one filesystem).

@@ -10,7 +10,7 @@
   <Privileged>false</Privileged>
   <Beta>false</Beta>
   <Category>Downloaders:</Category>
-  <WebUI>http://[IP]:[PORT:8181]</WebUI>
+  <WebUI>http://[IP]:[PORT:9713]</WebUI>
   <Overview>Cross-seeds your RED (redacted.sh) and OPS (orpheus.network) torrents: fertilizer-ng watches qBittorrent (or rTorrent/ruTorrent) for new RED/OPS downloads, searches Prowlarr for the same release on the other tracker, and injects it with hardlinked or symlinked data — no duplication. A web UI shows live stats, recent matches, and logs.
 
 # Before you start
@@ -18,11 +18,11 @@
 - The torrent share must be mounted at the SAME path qBittorrent reports (save paths are used verbatim). Hardlinks require one filesystem — use LINK_TYPE=symlink across devices.
 - PROWLARR_API_KEY, RED_INDEX_ID and OPS_INDEX_ID are required; indexer ids vary per Prowlarr installation.
 
-Web UI: http://[IP]:[PORT:8181]</Overview>
+Web UI: http://[IP]:[PORT:9713]</Overview>
   <Description>Cross-seeding tool for RED and OPS trackers via Prowlarr + qBittorrent/rTorrent. Watches your download client, finds the same release on the other tracker through Prowlarr, and injects it with linked data. See the Overview for setup notes.</Description>
   <ExtraParams/>
   <Changes/>
-  <Config Name="Web UI Port" Target="8181" Default="8181" Mode="tcp" Description="Port for the fertilizer-ng web UI (stats, matches, logs)." Type="Port" Display="always" Required="true" Mask="false">8181</Config>
+  <Config Name="Web UI Port" Target="9713" Default="9713" Mode="tcp" Description="Port for the fertilizer-ng web UI (stats, matches, logs)." Type="Port" Display="always" Required="true" Mask="false">9713</Config>
   <Config Name="Torrent Data" Target="/data/torrents" Default="/mnt/user/data/torrents" Mode="rw" Description="Your torrent data share. It must be mounted at the SAME path qBittorrent reports (save paths are used verbatim); hardlinks require source and destination on one filesystem — use LINK_TYPE=symlink across devices." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/data/torrents</Config>
   <Config Name="Appdata" Target="/data/fertilizer" Default="/mnt/user/appdata/fertilizer-ng" Mode="rw" Description="Persistent state (fertilizer-state.json: already-processed torrents)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/fertilizer-ng</Config>
   <Config Name="Prowlarr URL" Target="PROWLARR_URL" Default="http://prowlarr:9696" Mode="" Description="Prowlarr base URL. Use the container name when you share a Docker network with Prowlarr, otherwise an IP." Type="Variable" Display="always" Required="true" Mask="false">http://prowlarr:9696</Config>
@@ -47,5 +47,5 @@ Web UI: http://[IP]:[PORT:8181]</Overview>
   <Config Name="Max Torrents Per Cycle" Target="MAX_TORREENTS_PER_CYCLE" Default="0" Mode="" Description="Cap torrents processed per cycle (0 = unlimited). Useful for testing." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
   <Config Name="Web Enabled" Target="WEB_ENABLED" Default="true|false" Mode="" Description="Enable the web UI." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
   <Config Name="Web Host" Target="WEB_HOST" Default="0.0.0.0" Mode="" Description="Web UI bind address." Type="Variable" Display="advanced" Required="false" Mask="false">0.0.0.0</Config>
-  <Config Name="Web Port" Target="WEB_PORT" Default="8181" Mode="" Description="Web UI port inside the container — keep it equal to the Web UI Port mapping unless you know why." Type="Variable" Display="advanced" Required="false" Mask="false">8181</Config>
+  <Config Name="Web Port" Target="WEB_PORT" Default="9713" Mode="" Description="Web UI port inside the container — keep it equal to the Web UI Port mapping unless you know why." Type="Variable" Display="advanced" Required="false" Mask="false">9713</Config>
 </Container>
