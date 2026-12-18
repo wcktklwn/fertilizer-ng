@@ -6,6 +6,17 @@ from fertilizer.clients import TorrentClient
 from fertilizer.config import Config
 from fertilizer.daemon import FertilizerDaemon
 from fertilizer.prowlarr import ProwlarrClient, ProwlarrIndexerError
+from fertilizer.rtorrent import bencode
+
+
+def _torrent_bytes(root: str = "Different Root (2024)", multi: bool = True) -> bytes:
+    """Minimal valid .torrent bytes (multi-file by default) for tests."""
+    info: dict = {"name": root, "piece length": 32768, "pieces": b"\x00" * 20}
+    if multi:
+        info["files"] = [{"path": [f"{root}/01. Track.flac"], "length": 1000}]
+    else:
+        info["length"] = 1000
+    return bencode({"announce": "http://tracker.example/announce", "info": info})
 
 
 class FakeClient:
@@ -24,15 +35,16 @@ class FakeClient:
         pass
 
     def add_torrent(self, torrent, category, save_path=None, skip_checking=False, paused=False):
-        self.added.append((torrent, category))
+        self.added.append((torrent, category, save_path))
 
 
 class FakeProwlarr:
-    def __init__(self, results=None, error=None):
+    def __init__(self, results=None, error=None, torrent_bytes=None):
         self.searches = []
         self.downloads = []
         self._results = results or []
         self._error = error
+        self._torrent_bytes = torrent_bytes if torrent_bytes is not None else _torrent_bytes()
 
     def search(self, query, indexer_ids=None, **kwargs):
         self.searches.append(query)
@@ -42,16 +54,21 @@ class FakeProwlarr:
 
     def download_torrent(self, url):
         self.downloads.append(url)
-        return b"torrentbytes"
+        return self._torrent_bytes
 
 
-def _torrent(infohash: str, category: str = "redacted.sh") -> dict:
+def _torrent(
+    infohash: str,
+    category: str = "redacted.sh",
+    name: str | None = None,
+    save_path: str | None = None,
+) -> dict:
     return {
         "hash": infohash,
-        "name": f"Artist {infohash[:4]} - Album (2024) [FLAC]",
+        "name": name or f"Artist {infohash[:4]} - Album (2024) [FLAC]",
         "category": category,
         "size": 1000,
-        "save_path": f"/data/torrents/music/Artist {infohash[:4]} - Album",
+        "save_path": save_path or f"/data/torrents/music/Artist {infohash[:4]} - Album",
     }
 
 
@@ -124,10 +141,16 @@ def test_process_torrent_requires_download_url(monkeypatch, tmp_path):
 
 def test_match_injects_via_proxy_download_url(monkeypatch, tmp_path):
     # End-to-end hermetic flow: match -> download via the proxy link as-is ->
-    # inject -> mark. Regression: the proxy URL must be fetched verbatim — it
-    # embeds an encrypted link only Prowlarr can mint, so re-wrapping it (or
-    # sending the guid) fails.
-    monkeypatch.setattr("fertilizer.daemon.create_links", lambda **kwargs: (1, 0, 0))
+    # link at <per-tracker folder>/<torrent content root> -> inject with the
+    # per-tracker folder as save path -> mark. qBittorrent places content at
+    # save_path/<content-root>, so those paths must line up (cross-seed's
+    # flatLinking=false layout); the old code put links one level above where
+    # qBittorrent looks, so every injection re-downloaded.
+    link_calls = []
+    monkeypatch.setattr(
+        "fertilizer.daemon.create_links",
+        lambda **kw: (link_calls.append(kw), (1, 0, 0))[1],
+    )
     proxy = (
         "http://prowlarr:9696/api/v1/indexer/20/download"
         "?apikey=***&link=ENCRYPTED_LINK&file=Artist"
@@ -144,5 +167,50 @@ def test_match_injects_via_proxy_download_url(monkeypatch, tmp_path):
     daemon = _daemon(monkeypatch, tmp_path, client, prowlarr)
     daemon.process_torrent(_torrent("a" * 40))
     assert prowlarr.downloads == [proxy]
+    assert len(link_calls) == 1
+    # Source: this torrent's own content. save_path/<name> doesn't exist in
+    # the fixture, so it falls back to the save path itself (rootless case).
+    assert link_calls[0]["source_path"] == "/data/torrents/music/Artist aaaa - Album"
+    # Links go one level below the injection save path, named after the
+    # DOWNLOADED .torrent's content root — not the source torrent's name.
+    assert (
+        link_calls[0]["dest_path"] == "/data/torrents/music/orpheus.network/Different Root (2024)"
+    )
+    # Injection save path is the per-tracker folder itself.
     assert len(client.added) == 1
+    assert client.added[0][2] == "/data/torrents/music/orpheus.network"
     assert "a" * 40 in daemon.state.hashes
+
+
+def test_link_uses_only_the_torrents_own_content(monkeypatch, tmp_path):
+    # The save path may be a shared category root: only this torrent's own
+    # content (save_path/<name>) gets linked — and the hardlinks must land
+    # where qBittorrent will look: <injection save path>/<content root>.
+    save_root = tmp_path / "redacted.sh"
+    own = save_root / "Artist aaaa - Album (2024) [FLAC]"
+    other = save_root / "Some Other Album (2020)"
+    own.mkdir(parents=True)
+    other.mkdir(parents=True)
+    (own / "01. Track.flac").write_bytes(b"track-data")
+    (other / "01. Track.flac").write_bytes(b"other-data")
+
+    release = {
+        "guid": "https://orpheus.network/torrents.php?id=1&torrentid=2",
+        "downloadUrl": "http://prowlarr:9696/api/v1/indexer/20/download?apikey=k",
+        "title": "Artist aaaa - Album (2024) [FLAC Lossless / WEB]",
+        "size": 1000,
+        "infoHash": "b" * 40,
+    }
+    client = FakeClient({})
+    daemon = _daemon(monkeypatch, tmp_path, client, FakeProwlarr(results=[release]))
+    torrent = _torrent("a" * 40, name="Artist aaaa - Album (2024) [FLAC]", save_path=str(save_root))
+    daemon.process_torrent(torrent)
+
+    # Real hardlinks, own album only, at <base>/<content root from the .torrent>.
+    linked = tmp_path / "orpheus.network" / "Different Root (2024)" / "01. Track.flac"
+    assert linked.exists()
+    assert linked.read_bytes() == b"track-data"
+    assert linked.stat().st_nlink >= 2  # a real hardlink, not a copy
+    assert not (tmp_path / "orpheus.network" / "Some Other Album (2020)").exists()
+    # Injected with the per-tracker folder as save path.
+    assert client.added[0][2] == str(tmp_path / "orpheus.network")

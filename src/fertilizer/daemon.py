@@ -32,6 +32,7 @@ from .config import Config
 from .linking import create_links
 from .matching import MatchResult, match_release, search_query
 from .prowlarr import ProwlarrClient, ProwlarrError, ProwlarrIndexerError
+from .rtorrent import torrent_info
 from .status import STATUS
 
 log = logging.getLogger(__name__)
@@ -215,12 +216,24 @@ class FertilizerDaemon:
                 raise ProwlarrError(f"search result has no downloadUrl (guid={rel.get('guid')!r})")
             torrent_bytes = self.prowlarr.download_torrent(download_url)
 
-            # 4. Link the data (symlink/hardlink/none).
-            dest_save_path = self._destination_save_path(save_path, dest_category, name)
+            # 4. Link the data (symlink/hardlink/none). qBittorrent places a
+            #    torrent's content at save_path/<content-root>, so the link
+            #    tree goes one level below the injection save path — the
+            #    per-tracker folder's <content-root> subfolder (cross-seed's
+            #    flatLinking=false layout: linkDir/<tracker>/<torrent-root>).
+            #    The content root comes from the .torrent we just downloaded.
+            _, new_root, _ = torrent_info(torrent_bytes)
+            dest_save_path = self._destination_save_path(save_path, dest_category)
             if self.config.link_type != "none" and save_path:
+                # Link this torrent's own content — its save path may be a
+                # shared category root holding every torrent's data.
+                source_content = Path(save_path) / name
+                if not source_content.exists():
+                    # Rootless torrent: files sit directly in the save path.
+                    source_content = Path(save_path)
                 files, dirs, errs = create_links(
-                    source_path=save_path,
-                    dest_path=dest_save_path,
+                    source_path=str(source_content),
+                    dest_path=str(Path(dest_save_path) / new_root),
                     link_type=self.config.link_type,
                 )
                 log.info("linked %d files (%d dirs, %d errors)", files, dirs, errs)
@@ -272,16 +285,18 @@ class FertilizerDaemon:
                 name, tracker, category, "error", dest_tracker=dest_tracker, detail=str(e)
             )
 
-    def _destination_save_path(self, source_save_path: str, dest_category: str, name: str) -> str:
-        """Compute the save path for the destination torrent.
+    def _destination_save_path(self, source_save_path: str, dest_category: str) -> str:
+        """Compute the injection save path for the destination torrent.
 
-        Mirrors cross-seed's flatLinking=false: per-tracker subfolder under the
-        same parent as the source.
+        Mirrors cross-seed's flatLinking=false: the per-tracker folder under
+        the same parent as the source. qBittorrent places content at
+        save_path/<content-root>, so the link tree is built at
+        <save-path>/<content-root> — one level below this (process_torrent
+        step 4); that is also where cross-seed puts its links.
         """
         if not source_save_path:
             return ""
-        parent = str(Path(source_save_path).parent)
-        return str(Path(parent) / dest_category / name)
+        return str(Path(source_save_path).parent / dest_category)
 
     def _state_path(self) -> Path:
         return Path(self.config.state_file)
