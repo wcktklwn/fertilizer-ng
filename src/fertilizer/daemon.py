@@ -29,7 +29,7 @@ from pathlib import Path
 
 from .clients import create_torrent_client
 from .config import Config
-from .linking import create_links
+from .linking import create_links_for_torrent
 from .matching import MatchResult, match_release, search_query
 from .prowlarr import ProwlarrClient, ProwlarrError, ProwlarrIndexerError
 from .rtorrent import torrent_info
@@ -255,7 +255,9 @@ class FertilizerDaemon:
             #    tree goes one level below the injection save path — the
             #    per-tracker folder's <content-root> subfolder (cross-seed's
             #    flatLinking=false layout: linkDir/<tracker>/<torrent-root>).
-            #    The content root comes from the .torrent we just downloaded.
+            #    Inside it, the tree follows the NEW torrent's own file list
+            #    (trackers rename files between releases), mapping each file
+            #    back to the source data.
             _, new_root, _ = torrent_info(torrent_bytes)
             dest_save_path = self._destination_save_path(save_path, dest_category)
             if self.config.link_type != "none" and save_path:
@@ -265,7 +267,8 @@ class FertilizerDaemon:
                 if not source_content.exists():
                     # Rootless torrent: files sit directly in the save path.
                     source_content = Path(save_path)
-                files, dirs, errs = create_links(
+                files, dirs, errs = create_links_for_torrent(
+                    torrent_bytes=torrent_bytes,
                     source_path=str(source_content),
                     dest_path=str(Path(dest_save_path) / new_root),
                     link_type=self.config.link_type,

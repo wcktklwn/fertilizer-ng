@@ -13,6 +13,13 @@ def test_normalize_title_strips_noise():
     assert a == b == "show group"
 
 
+def test_normalize_title_strips_audio_format_noise():
+    # Format/quality tags differ between trackers' releases of the same album.
+    a = normalize_title("Artist - Greatest Hits (2008) [FLAC 24-192]")
+    b = normalize_title("Artist - Greatest Hits (2008) [Album] [FLAC Lossless / WEB]")
+    assert a == b == "artist greatest hits"
+
+
 def test_match_flexible_size_and_title():
     source_name = "Show.S01E02.1080p.WEB-DL.x264-GRP"
     source_size = 1_000_000
@@ -54,6 +61,29 @@ def test_partial_mode_ignores_title():
     releases = [_rel("Completely.Unrelated.Title", 1_000_000)]
     result = match_release(source_name, source_size, releases, mode="partial")
     assert result.matched  # size matches, title irrelevant in partial mode
+
+
+def test_flexible_rejects_low_title_similarity():
+    # Size-only agreement must not match: different albums by the same artist
+    # often land within a few percent of each other.
+    source_name = "Weezer - The Rat Race [FLAC]"
+    releases = [_rel("Weezer - Hurley (2010) [Album] [FLAC Lossless / WEB]", 17_800_000)]
+    result = match_release(source_name, 17_797_676, releases, mode="flexible")
+    assert not result.matched
+
+
+def test_flexible_accepts_real_cross_tracker_pair():
+    # Real RED↔OPS pair shape: different format tags, same album, ~same size.
+    source_name = "Bullet for My Valentine - Scream Aim Fire (2008) [FLAC]"
+    releases = [
+        _rel(
+            "Bullet For My Valentine - Scream Aim Fire (2008) [Album] [FLAC Lossless / WEB]",
+            586_470_000,
+        ),
+    ]
+    result = match_release(source_name, 586_472_000, releases, mode="flexible")
+    assert result.matched
+    assert result.score >= 0.6
 
 
 def test_search_query_strips_tags_and_normalizes():

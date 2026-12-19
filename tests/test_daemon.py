@@ -13,7 +13,9 @@ def _torrent_bytes(root: str = "Different Root (2024)", multi: bool = True) -> b
     """Minimal valid .torrent bytes (multi-file by default) for tests."""
     info: dict = {"name": root, "piece length": 32768, "pieces": b"\x00" * 20}
     if multi:
-        info["files"] = [{"path": [f"{root}/01. Track.flac"], "length": 1000}]
+        # Spec: file entries carry the filename as "name" (+ optional parent
+        # "path" components); the path is relative to the torrent root.
+        info["files"] = [{"name": "01. Track.flac", "length": 1000}]
     else:
         info["length"] = 1000
     return bencode({"announce": "http://tracker.example/announce", "info": info})
@@ -153,7 +155,7 @@ def test_match_injects_via_proxy_download_url(monkeypatch, tmp_path):
     # qBittorrent looks, so every injection re-downloaded.
     link_calls = []
     monkeypatch.setattr(
-        "fertilizer.daemon.create_links",
+        "fertilizer.daemon.create_links_for_torrent",
         lambda **kw: (link_calls.append(kw), (1, 0, 0))[1],
     )
     proxy = (

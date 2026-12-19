@@ -117,6 +117,29 @@ def torrent_info(data: bytes) -> tuple[str, str, bool]:
     return infohash, name, b"files" in info
 
 
+def torrent_files(data: bytes) -> tuple[bool, list[tuple[str, int]]]:
+    """Return (is_multi_file, [(relative_path, length), ...]) for .torrent bytes.
+
+    Multi-file: paths are the torrent-internal relative paths (the info
+    ``name`` acts as an implicit root folder, so qBittorrent places content
+    at ``save_path/<name>/<relative_path>``). Single-file: one entry named
+    after the info name.
+    """
+    torrent = bdecode(data)
+    info = torrent[b"info"]
+    name = info[b"name"].decode("utf-8", "replace")
+    if b"files" in info:
+        files = []
+        for entry in info[b"files"]:
+            # Spec: a file entry's full path is its "path" components plus
+            # its "name" (the filename itself).
+            parts = [p.decode("utf-8", "replace") for p in entry.get(b"path", [])]
+            parts.append(entry[b"name"].decode("utf-8", "replace"))
+            files.append(("/".join(parts), int(entry[b"length"])))
+        return True, files
+    return False, [(name, int(info[b"length"]))]
+
+
 # --- SCGI transport (rTorrent's native RPC) ---
 
 

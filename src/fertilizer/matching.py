@@ -5,7 +5,8 @@ results (releases), find the best cross-tracker match.
 
 Match modes (same semantics as cross-seed):
 - strict:   size must match exactly; title must match closely
-- flexible: size within fuzzy_size_threshold; title fuzzy-matched
+- flexible: size within fuzzy_size_threshold; title fuzzy-matched above a
+            minimum similarity (size-only agreement is not a match)
 - partial:  size-based matching only (title ignored)
 
 Matching is deliberately conservative: a false positive injects a duplicate
@@ -30,9 +31,29 @@ _NOISE_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(r"\b[Ss]\d{1,2}[Ee]\d{1,4}\b"),  # S01E02
+    # Audio format/quality tags: trackers label the same album differently
+    # (RED "[FLAC 24-192]" vs OPS "[Album] [FLAC Lossless / WEB]"). Stripping
+    # them keeps title similarity focused on the actual title. Ranges/bitrates
+    # come first so "24-192" isn't half-eaten by the bare-number patterns.
+    re.compile(r"\b\d{2,3}bit\b"),  # 24bit, 16bit
+    re.compile(r"\b\d{2,3}(?:\.\d)?khz\b"),  # 44.1khz, 48khz
+    re.compile(r"\b\d{2,3}-\d{2,3}\b"),  # bitrate ranges: 16-44, 24-96, 24-192
+    re.compile(
+        r"\b(flac|mp3|aac|alac|ogg|wma|dsd|sacd|lossless|web|vinyl|cd|320|"
+        r"256|192|128|hi-?res|log|cue|cued|album)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b\d{4}\b"),  # year
-    re.compile(r"[\[\](){}\-_. ]+"),  # separators
+    re.compile(r"[\[\](){}\-_./ ]+"),  # separators (incl. OPS's " / ")
 ]
+
+
+# Minimum title similarity for flexible matches. Size agreement alone is not
+# evidence of the same release — different albums by the same artist often
+# land within a few percent of each other. Measured on real RED↔OPS pairs:
+# true matches with heavy format-tag noise score 0.5+, while unrelated titles
+# share at most artist tokens (~0.25).
+_MIN_FLEXIBLE_TITLE_SIM = 0.35
 
 
 @dataclass
@@ -159,6 +180,8 @@ def match_release(
             if not size_ok:
                 continue
             sim = _title_similarity(src_norm, rel_norm)
+            if sim < _MIN_FLEXIBLE_TITLE_SIM:
+                continue  # size-only agreement is not a match
             score = 0.5 + 0.5 * sim
             reason = f"flexible size match, title sim {sim:.2f}"
 

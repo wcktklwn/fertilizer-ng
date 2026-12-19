@@ -10,6 +10,7 @@ from fertilizer.rtorrent import (
     bencode,
     encode_scgi_request,
     extract_scgi_body,
+    torrent_files,
     torrent_info,
 )
 
@@ -51,6 +52,17 @@ def test_torrent_info_multi_file():
 def test_bencode_sorted_keys():
     obj = {b"c": {b"z": b"y"}, b"a": [b"x", 1], b"b": 2}
     assert bencode(obj) == b"d1:al1:xi1ee1:bi2e1:cd1:z1:yee"
+
+
+def test_torrent_files_multi_and_single():
+    is_multi, files = torrent_files(MULTI_TORRENT)
+    assert is_multi is True
+    # paths are relative to the torrent root (info name), not including it
+    assert files == [("sub/f1.flac", 500)]
+
+    is_multi, files = torrent_files(SINGLE_TORRENT)
+    assert is_multi is False
+    assert files == [("My.Torrent.2024.FLAC", 12345)]
 
 
 class FakeTransport:
