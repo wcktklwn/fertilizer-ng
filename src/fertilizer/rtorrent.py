@@ -132,9 +132,16 @@ def torrent_files(data: bytes) -> tuple[bool, list[tuple[str, int]]]:
         files = []
         for entry in info[b"files"]:
             # Spec: a file entry's full path is its "path" components plus
-            # its "name" (the filename itself).
+            # its "name" (the filename itself). Some real-world torrents
+            # (seen on OPS) omit "name" and carry the full path in "path" —
+            # handle both shapes.
             parts = [p.decode("utf-8", "replace") for p in entry.get(b"path", [])]
-            parts.append(entry[b"name"].decode("utf-8", "replace"))
+            file_name = entry.get(b"name")
+            if file_name is not None:
+                parts.append(file_name.decode("utf-8", "replace"))
+            if not parts:
+                log.warning("skipping torrent file entry without name/path")
+                continue
             files.append(("/".join(parts), int(entry[b"length"])))
         return True, files
     return False, [(name, int(info[b"length"]))]

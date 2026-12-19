@@ -65,6 +65,21 @@ def test_torrent_files_multi_and_single():
     assert files == [("My.Torrent.2024.FLAC", 12345)]
 
 
+def test_torrent_files_path_without_name():
+    # Wild deviation seen on real OPS torrents: file entries carry "path"
+    # (full path incl. filename) but no "name".
+    info = {
+        "name": "Album",
+        "piece length": 32768,
+        "pieces": b"\x00" * 20,
+        "files": [{"length": 500, "path": ["sub", "f1.flac"]}],
+    }
+    raw = bencode({"announce": "http://tracker.example/announce", "info": info})
+    is_multi, files = torrent_files(raw)
+    assert is_multi is True
+    assert files == [("sub/f1.flac", 500)]
+
+
 class FakeTransport:
     """Records calls; returns canned responses keyed by method."""
 
