@@ -11,6 +11,7 @@
   <Beta>false</Beta>
   <Category>Downloaders:</Category>
   <WebUI>http://[IP]:[PORT:9713]</WebUI>
+  <Icon>/boot/config/plugins/dockerMan/templates-user/fertilizer-ng.png</Icon>
   <Overview>Cross-seeds your RED (redacted.sh) and OPS (orpheus.network) torrents: fertilizer-ng watches qBittorrent (or rTorrent/ruTorrent) for new RED/OPS downloads, searches Prowlarr for the same release on the other tracker, and injects it with hardlinked or symlinked data — no duplication. A web UI shows live stats, recent matches, and logs.
 
 # Before you start
