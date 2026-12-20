@@ -62,16 +62,17 @@ Images are published to `ghcr.io/wcktklwn/fertilizer-ng` as `latest` and
 
 The repo ships an Unraid template: [`fertilizer-ng.xml`](fertilizer-ng.xml).
 
-1. Download `fertilizer-ng.xml` from this repo (the GitHub UI — there's no
-   public raw URL since the repo is private).
-2. Copy it to the server's user template directory:
-   `/boot/config/plugins/dockerMan/templates-user/`
-   (e.g. via the Unraid web terminal or a tool container with `/boot` access).
-   The template also references a local icon, so copy
-   [`assets/logo.png`](assets/logo.png) to the same directory as
-   `fertilizer-ng.png` — Unraid renders PNG icons from local paths (the repo
-   is private, so a public raw URL isn't an option).
-3. **Docker tab → Add Container → Template: fertilizer-ng**, fill in the form.
+1. Copy the template to the server's user template directory
+   (`/boot/config/plugins/dockerMan/templates-user/`), e.g. via the Unraid web
+   terminal:
+
+   ```bash
+   curl -o /boot/config/plugins/dockerMan/templates-user/fertilizer-ng.xml \
+     https://raw.githubusercontent.com/wcktklwn/fertilizer-ng/main/fertilizer-ng.xml
+   ```
+
+2. **Docker tab → Add Container → Template: fertilizer-ng**, fill in the form.
+   The icon loads from the repo's raw URL (PNG), so no extra files are needed.
 
 Two things to watch:
 
