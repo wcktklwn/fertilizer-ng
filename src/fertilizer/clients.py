@@ -35,6 +35,8 @@ class TorrentClient(Protocol):
 
     def infohashes(self) -> set[str]: ...
 
+    def has_torrent(self, infohash: str) -> bool: ...
+
 
 def create_torrent_client(config: Config) -> TorrentClient:
     if config.client_type == "rtorrent":

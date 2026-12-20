@@ -22,10 +22,12 @@ def _torrent_bytes(root: str = "Different Root (2024)", multi: bool = True) -> b
 
 
 class FakeClient:
-    def __init__(self, torrents_by_cat, hashes=None):
+    def __init__(self, torrents_by_cat, hashes=None, loaded=None):
         self._torrents = torrents_by_cat
         self.added = []
         self._hashes = {h.lower() for h in (hashes or [])}
+        # Hashes has_torrent() reports as loaded (the injection-time check).
+        self._loaded = {h.lower() for h in (loaded or [])}
 
     @property
     def version(self) -> str:
@@ -33,6 +35,9 @@ class FakeClient:
 
     def infohashes(self) -> set[str]:
         return set(self._hashes)
+
+    def has_torrent(self, infohash) -> bool:
+        return infohash.lower() in self._loaded
 
     def torrents_by_category(self, category):
         return list(self._torrents.get(category, []))
@@ -87,8 +92,11 @@ def _config(monkeypatch) -> Config:
         "SOURCE_CATEGORIES",
         "STATE_FILE",
         "MAX_TORREENTS_PER_CYCLE",
+        "SEARCH_DELAY",
     ]:
         monkeypatch.delenv(var, raising=False)
+    # No real sleeping in tests; the throttle test opts back in explicitly.
+    monkeypatch.setenv("SEARCH_DELAY", "0")
     monkeypatch.setenv("RED_INDEX_ID", "4")
     monkeypatch.setenv("OPS_INDEX_ID", "20")
     monkeypatch.setenv("PROWLARR_API_KEY", "***")
@@ -264,3 +272,60 @@ def test_torrent_without_progress_field_is_processed(monkeypatch, tmp_path):
     daemon.process_torrent(torrent)
     assert prowlarr.searches == ["Artist aaaa - Album"]
     assert "a" * 40 in daemon.state.hashes  # the no-match path marks it
+
+
+def test_search_throttle_spaces_searches(monkeypatch, tmp_path):
+    # SEARCH_DELAY=60: the first search fires immediately, the second waits
+    # out the delay (trackers rate-limit aggressive search bursts).
+    sleeps = []
+    monkeypatch.setattr("fertilizer.daemon.time.sleep", sleeps.append)
+    daemon = _daemon(
+        monkeypatch,
+        tmp_path,
+        FakeClient({"redacted.sh": [_torrent("a" * 40), _torrent("b" * 40)]}),
+        FakeProwlarr(results=[]),
+    )
+    daemon.config.search_delay = 60
+    daemon.run_once()
+    assert len(daemon.prowlarr.searches) == 2
+    assert len(sleeps) == 1  # only the second search waited
+    assert 55 <= sleeps[0] <= 60
+
+
+def test_search_throttle_disabled_at_zero(monkeypatch, tmp_path):
+    # SEARCH_DELAY=0 disables throttling entirely (no sleeps).
+    sleeps = []
+    monkeypatch.setattr("fertilizer.daemon.time.sleep", sleeps.append)
+    daemon = _daemon(
+        monkeypatch,
+        tmp_path,
+        FakeClient({"redacted.sh": [_torrent("a" * 40), _torrent("b" * 40)]}),
+        FakeProwlarr(results=[]),
+    )
+    daemon.run_once()  # _config sets SEARCH_DELAY=0
+    assert len(daemon.prowlarr.searches) == 2
+    assert sleeps == []
+
+
+def test_skips_injection_when_already_loaded_at_injection_time(monkeypatch, tmp_path):
+    # The cycle snapshot can be stale: the release got loaded into the client
+    # after the snapshot (mid-cycle race). The injection-time check must catch
+    # it — never double-load — and still mark the source processed.
+    release = {
+        "guid": "https://orpheus.network/torrents.php?id=1&torrentid=2",
+        "downloadUrl": "http://prowlarr:9696/api/v1/indexer/20/download?apikey=k",
+        "title": "Artist aaaa - Album (2024) [FLAC Lossless / WEB]",
+        "size": 1000,
+        "infoHash": "b" * 40,
+    }
+    # Snapshot empty (match-time check passes), but loaded by injection time.
+    client = FakeClient({}, loaded={"b" * 40})
+    daemon = _daemon(monkeypatch, tmp_path, client, FakeProwlarr(results=[release]))
+    save_root = tmp_path / "redacted.sh"
+    own = save_root / "Artist aaaa - Album (2024) [FLAC]"
+    own.mkdir(parents=True)
+    (own / "01. Track.flac").write_bytes(b"track-data")
+    torrent = _torrent("a" * 40, name="Artist aaaa - Album (2024) [FLAC]", save_path=str(save_root))
+    daemon.process_torrent(torrent)
+    assert client.added == []  # never injected
+    assert "a" * 40 in daemon.state.hashes  # marked done

@@ -79,6 +79,8 @@ class FertilizerDaemon:
         # Infohashes present in the client, refreshed each cycle (run_once) so
         # matched releases that are already seeding can be skipped.
         self._client_hashes: set[str] = set()
+        # Monotonic timestamp of the last Prowlarr search (search throttling).
+        self._last_search_at: float | None = None
         # Share the daemon's counters with the web UI's status object.
         self._stats = STATUS.stats
 
@@ -112,6 +114,25 @@ class FertilizerDaemon:
         if "redacted" in source_category.lower():
             return "Orpheus"
         return "Redacted"
+
+    def _throttle_search(self) -> None:
+        """Wait so consecutive Prowlarr searches stay >= search_delay apart.
+
+        Trackers rate-limit aggressively (OPS answers with balance-based
+        429s), so a burst of matches must not fire back-to-back searches.
+        The timestamp survives across cycles, so even back-to-back polling
+        cycles stay covered. search_delay <= 0 disables throttling.
+        """
+        delay = self.config.search_delay
+        if delay <= 0:
+            return
+        now = time.monotonic()
+        if self._last_search_at is not None:
+            wait = delay - (now - self._last_search_at)
+            if wait > 0:
+                log.debug("throttling: waiting %.0fs before the next Prowlarr search", wait)
+                time.sleep(wait)
+        self._last_search_at = time.monotonic()
 
     # --- core per-torrent processing ---
     def process_torrent(self, torrent: dict) -> None:
@@ -147,7 +168,10 @@ class FertilizerDaemon:
         dest_category = self._destination_category(category)
 
         try:
-            # 1. Search Prowlarr on the destination indexer.
+            # 1. Search Prowlarr on the destination indexer (throttled:
+            #    search_delay seconds between searches so we don't hammer
+            #    the indexers into rate-limiting us).
+            self._throttle_search()
             releases = self.prowlarr.search(
                 query=search_query(name),
                 indexer_ids=[self._destination_indexer_id(tracker)],
@@ -275,9 +299,28 @@ class FertilizerDaemon:
                 )
                 log.info("linked %d files (%d dirs, %d errors)", files, dirs, errs)
 
-            # 5. Inject into the torrent client.
+            # 5. Inject into the torrent client — never double-load: verify
+            #    the release isn't already loaded (fresh lookup; the cycle
+            #    snapshot can be stale by now).
             injected = False
             if self.config.inject_torrents:
+                release_hash = (rel.get("infoHash") or "").lower()
+                if release_hash and self.client.has_torrent(release_hash):
+                    log.info("release for %s already loaded in client; skipping injection", name)
+                    STATUS.add_event(
+                        name,
+                        tracker,
+                        category,
+                        "already_present",
+                        matched_title=matched_title,
+                        dest_tracker=dest_tracker,
+                        dest_category=dest_category,
+                        score=result.score,
+                        detail="already loaded in client at injection time",
+                    )
+                    self.state.mark(infohash)
+                    self.state.save(self._state_path())
+                    return
                 self.client.create_category(dest_category)
                 self.client.add_torrent(
                     torrent=torrent_bytes,

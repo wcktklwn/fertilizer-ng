@@ -430,6 +430,10 @@ class RtorrentClient:
         except RtorrentError:
             return set()
 
+    def has_torrent(self, infohash: str) -> bool:
+        """True if a torrent with this infohash is already loaded."""
+        return infohash.lower() in self.infohashes()
+
     # --- internals ---
 
     def _all_torrents(self) -> list[dict[str, Any]]:

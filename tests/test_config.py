@@ -23,6 +23,7 @@ def test_config_defaults(monkeypatch):
         "MATCH_MODE",
         "INJECT_TORRENTS",
         "SOURCE_CATEGORIES",
+        "SEARCH_DELAY",
     ]:
         monkeypatch.delenv(var, raising=False)
     # Indexer ids are required (no defaults), so supply them here.
@@ -37,6 +38,7 @@ def test_config_defaults(monkeypatch):
     assert config.inject_torrents is True
     assert config.web_enabled is True
     assert config.web_port == 9713
+    assert config.search_delay == 60
 
 
 def test_index_ids_required(monkeypatch):
@@ -51,12 +53,14 @@ def test_config_from_env(monkeypatch):
     monkeypatch.setenv("QBITTORRENT_URL", "https://qb.example:8080")
     monkeypatch.setenv("LINK_TYPE", "symlink")
     monkeypatch.setenv("MATCH_MODE", "strict")
+    monkeypatch.setenv("SEARCH_DELAY", "5")
     monkeypatch.setenv("RED_INDEX_ID", "7")
     monkeypatch.setenv("OPS_INDEX_ID", "12")
     config = Config(_env_file=None)
     assert config.qbittorrent_url == "https://qb.example:8080"
     assert config.link_type == "symlink"
     assert config.match_mode == "strict"
+    assert config.search_delay == 5
     assert config.red_index_id == 7
     assert config.ops_index_id == 12
 

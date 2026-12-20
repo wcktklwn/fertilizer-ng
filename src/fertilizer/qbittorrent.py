@@ -61,6 +61,21 @@ class QbitClient:
         self._ensure_auth()
         return {t.hash.lower() for t in self._client.torrents_info()}
 
+    def has_torrent(self, infohash: str) -> bool:
+        """True if a torrent with this infohash is already loaded.
+
+        Targeted single-hash lookup so the injection-time double-load check
+        stays cheap even with thousands of torrents.
+        """
+        self._ensure_auth()
+        try:
+            return bool(self._client.torrents_info(torrent_hashes=[infohash]))
+        except Exception:
+            # Never block an injection on a failed lookup; the client rejects
+            # true duplicates anyway.
+            log.warning("has_torrent lookup failed for %s", infohash)
+            return False
+
     def category_names(self) -> list[str]:
         """Return the live category names currently configured in qBittorrent."""
         self._ensure_auth()

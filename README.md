@@ -1,5 +1,7 @@
 # Fertilizer-ng
 
+![fertilizer-ng](assets/logo.svg)
+
 Cross-seeding for RED (redacted.sh) ↔ OPS (orpheus.network): fertilizer-ng watches
 your qBittorrent downloads, searches Prowlarr for the same release on the other
 tracker, and injects the matched torrent — hardlinking or symlinking the data so
@@ -107,7 +109,8 @@ working directory works too), so secrets never need to be baked into the image.
 | `STATE_FILE` | `fertilizer-state.json` (image default: `/config/fertilizer-state.json`) | Where processed-infohash state is stored; point at a persisted mount in containers |
 | `MATCH_MODE` | `flexible` | `strict`, `flexible`, or `partial` |
 | `FUZZY_SIZE_THRESHOLD` | `0.05` | Fuzzy size tolerance as a fraction (0.05 = 5%) |
-| `POLL_INTERVAL` | `300` | Seconds between qBittorrent polling cycles |
+| `POLL_INTERVAL` | `300` | Seconds between polling cycles |
+| `SEARCH_DELAY` | `60` | Minimum seconds between Prowlarr searches (protects against tracker rate limits) |
 | `DRY_RUN` | `false` | Log matches without injecting or linking |
 | `MAX_TORREENTS_PER_CYCLE` | `0` | Cap torrents processed per cycle (0 = unlimited) |
 | `WEB_ENABLED` | `true` | Enable the web UI |

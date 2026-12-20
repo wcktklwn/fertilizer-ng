@@ -70,6 +70,7 @@ class Config(BaseSettings):
     fuzzy_size_threshold: float = Field(default=0.05, alias="FUZZY_SIZE_THRESHOLD")
     # Seconds between qBittorrent polling cycles.
     poll_interval: int = Field(default=300, alias="POLL_INTERVAL")
+    search_delay: int = Field(default=60, alias="SEARCH_DELAY")
     # One-shot run instead of a long-running daemon.
     dry_run: bool = Field(default=False, alias="DRY_RUN")
     # Cap torrents processed per cycle (0 = unlimited). Useful for testing.

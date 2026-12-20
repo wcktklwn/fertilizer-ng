@@ -87,6 +87,9 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
              font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; }
   .empty { color:var(--muted); padding:24px; text-align:center; }
   a { color:var(--blue); }
+  button { background:var(--panel); color:var(--fg); border:1px solid var(--border);
+           border-radius:6px; padding:4px 12px; font:inherit; font-size:12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
 </style>
 </head>
 <body>
@@ -95,6 +98,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <span id="runbadge" class="badge stop">loading</span>
   <span class="muted" id="uptime"></span>
   <span style="flex:1"></span>
+  <span class="muted" id="updated"></span>
+  <button id="refreshbtn" title="Refresh now">Refresh</button>
   <span class="muted" id="version"></span>
 </header>
 <main>
@@ -120,6 +125,13 @@ function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c => ({'&':'&am
 function fmtUptime(s){ if(!s) return ""; const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
   return (d?d+"d ":"")+(h?h+"h ":"")+m+"m up"; }
 function fmtTime(ts){ return new Date(ts*1000).toLocaleTimeString(); }
+
+let lastUpdated = 0;
+function tickUpdated(){
+  if(!lastUpdated) return;
+  const s = Math.round((Date.now()-lastUpdated)/1000);
+  $("updated").textContent = s < 3 ? "updated just now" : `updated ${s}s ago`;
+}
 
 async function refresh(){
   try{
@@ -148,9 +160,13 @@ async function refresh(){
       $("events").innerHTML = `<table><thead><tr><th>Time</th><th>Src</th><th>Torrent</th><th>Status</th><th>Matched</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
     $("logs").textContent = logs.length? logs.join("\\n") : "no logs yet";
+    lastUpdated = Date.now();
+    tickUpdated();
   }catch(err){ $("logs").textContent = "fetch error: "+err; }
 }
-refresh(); setInterval(refresh, 3000);
+refresh(); setInterval(refresh, 3000); setInterval(tickUpdated, 1000);
+$("refreshbtn").addEventListener("click", refresh);
+document.addEventListener("visibilitychange", () => { if(!document.hidden) refresh(); });
 </script>
 </body>
 </html>

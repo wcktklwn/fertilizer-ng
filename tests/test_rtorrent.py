@@ -157,6 +157,15 @@ def test_infohashes_lowercased():
     assert client.infohashes() == {"a" * 40, "b" * 40}
 
 
+def test_has_torrent():
+    transport = FakeTransport()
+    transport.download_list = ["A" * 40]
+    client = RtorrentClient("scgi://rtorrent:5000", transport=transport)
+    assert client.has_torrent("a" * 40) is True
+    assert client.has_torrent("A" * 40) is True  # case-insensitive
+    assert client.has_torrent("b" * 40) is False
+
+
 def test_add_torrent_default_recheck_flow():
     transport = FakeTransport()
     transport.download_list = [_expected_infohash(MULTI_TORRENT).upper()]
